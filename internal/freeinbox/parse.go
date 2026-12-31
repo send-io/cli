@@ -20,7 +20,7 @@ import (
 //
 // KEEP IN SYNC: same list as RISKY_EXTENSIONS in
 // frontend/console/src/modules/free-inbox/core.ts and
-// sdks/node/src/inbox/core.ts (TestRiskyExtMatchesConsole checks it).
+// integrations/sdks/node/src/inbox/core.ts (TestRiskyExtMatchesConsole checks it).
 var riskyExt = setOf(
 	"exe", "scr", "bat", "cmd", "com", "pif", "js", "jse",
 	"vbs", "vbe", "wsf", "hta", "msi", "ps1", "jar", "lnk",

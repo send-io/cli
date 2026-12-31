@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -19,6 +20,9 @@ import (
 	"send.io/cli/internal/api"
 	"send.io/cli/internal/out"
 )
+
+// tagPartRe is a valid tag name or value (runtime/send.go tagPartRe).
+var tagPartRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,256}$`)
 
 // SDK returns a send.io Go SDK client that runs through c (auth, refresh,
 // dry-run, typed errors).
@@ -87,11 +91,12 @@ API: POST /emails  (MCP tool: send-email)`,
 	fl.StringVar(&f.data, "data", "", "with --template or --transactional: variables JSON (@file, - or literal); otherwise the raw request body")
 	fl.StringArrayVar(&f.attach, "attach", nil, "attach a file (path or https URL; repeatable)")
 	fl.StringArrayVar(&f.headers, "header", nil, "custom header Name=value (repeatable)")
-	fl.StringArrayVar(&f.tags, "tag", nil, "tag name=value (repeatable)")
+	fl.StringArrayVar(&f.tags, "tag", nil, "tag name=value; names and values use A-Z, a-z, 0-9, _ and - only, 1 to 256 characters (repeatable)")
 	fl.StringVar(&f.scheduledAt, "scheduled-at", "", `send later: RFC 3339 or relative time ("in 1h", "in 30 minutes", "in 2 days")`)
 	fl.StringVar(&f.idem, "idempotency-key", "", `Idempotency-Key header ("auto" generates one)`)
 	fl.StringVar(&f.topic, "topic-id", "", "topic the email belongs to (opted-out contacts are skipped)")
 	fl.StringVar(&f.wait, "wait", "", "wait for: delivered, bounced, sent, opened, clicked or any")
+	markFlag(send, "wait", false, []string{"delivered", "bounced", "sent", "opened", "clicked", "any"})
 	fl.DurationVar(&f.timeout, "timeout", 60*time.Second, "how long --wait waits")
 	fl.DurationVar(&f.interval, "poll-interval", time.Second, "how often --wait polls")
 	_ = fl.MarkHidden("poll-interval")
@@ -285,6 +290,11 @@ func (a *App) emailsSend(cmd *cobra.Command, f *sendFlags) error {
 			k, v, err := parseKV("tag", kv)
 			if err != nil {
 				return err
+			}
+			// The API's rule (runtime/send.go tagPartRe): its error only said
+			// "Invalid tag value." (SENDIO-1252).
+			if !tagPartRe.MatchString(k) || !tagPartRe.MatchString(fmt.Sprint(v)) {
+				return api.UsageError("--tag %s: tag names and values use only letters A-Z and a-z, digits, _ and - (1 to 256 characters)", kv)
 			}
 			tags = append(tags, sendio.Tag{Name: k, Value: fmt.Sprint(v)})
 		}

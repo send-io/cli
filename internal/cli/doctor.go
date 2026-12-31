@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"runtime"
@@ -22,12 +23,102 @@ type check struct {
 }
 
 func (a *App) addDoctorCommand(root *cobra.Command) {
-	root.AddCommand(&cobra.Command{
+	var strict bool
+	cmd := &cobra.Command{
 		Use:   "doctor",
-		Short: "Check the CLI setup: auth, API reachability, domains (SPF/DKIM/DMARC), webhooks, agents, updates",
-		Args:  cobra.NoArgs,
-		RunE:  func(cmd *cobra.Command, args []string) error { return a.doctor(cmd.Context()) },
-	})
+		Short: "Check the CLI setup: auth, API reachability, domains (SPF/DKIM/DMARC), mailboxes that cannot send, webhooks, agents, updates",
+		Long: `Check the CLI setup: credentials, API reachability, domains (SPF/DKIM/DMARC),
+whether each mailbox can send now (paused, daily cap of a free mailbox),
+webhooks, coding agents and updates.
+
+Exit code 0 when no check failed, 1 when one did (for example a paused
+mailbox), or the code of the error that stopped it (3 auth, 4 network).
+With --strict a warning (an unverified domain, a free mailbox with no
+sends left today) also exits 1.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error { return a.doctor(cmd.Context(), strict) },
+	}
+	cmd.Flags().BoolVar(&strict, "strict", false, "exit 1 on warnings too, not only on failures")
+	root.AddCommand(cmd)
+}
+
+// mailboxCheck reads GET /mailboxes and reports the mailboxes that cannot
+// send now (can_send, send_reason: the same checks POST /emails runs) and
+// what a free mailbox has left of its daily cap. A paused mailbox is a
+// failure: doctor is the "can I send" check (SENDIO-1098, SENDIO-1254).
+func (a *App) mailboxCheck(ctx context.Context, c *api.Client) (check, []any) {
+	resp, err := c.Do(ctx, &api.Request{Method: "GET", Path: "/mailboxes", Query: map[string][]string{"limit": {"100"}}})
+	if err != nil {
+		return check{"mailboxes", "skip", api.AsError(err).Message}, nil
+	}
+	var page struct {
+		Data []map[string]any `json:"data"`
+	}
+	_ = resp.Decode(&page)
+	if len(page.Data) == 0 {
+		return check{"mailboxes", "ok", "no mailboxes"}, []any{}
+	}
+	entries := []any{}
+	var blocked, notes []string
+	status := "ok"
+	canSend := 0
+	for _, m := range page.Data {
+		addr := str(m, "address")
+		e := map[string]any{"address": addr, "can_send": m["can_send"], "send_code": m["send_code"], "send_reason": m["send_reason"]}
+		ok, _ := m["can_send"].(bool)
+		code := str(m, "send_code")
+		if ok {
+			canSend++
+		}
+		if sd, isMap := m["sending"].(map[string]any); isMap {
+			limit, hasLimit := num(sd["daily_limit"])
+			sent, _ := num(sd["sent_today"])
+			if hasLimit {
+				left := max(limit-sent, 0)
+				e["sent_today"], e["daily_limit"], e["left_today"] = sent, limit, left
+				if ok || code == "daily_limit" {
+					notes = append(notes, fmt.Sprintf("%s: %d of %d recipients left today (UTC)", addr, left, limit))
+				}
+				if left == 0 && status == "ok" {
+					status = "warn"
+				}
+			}
+		}
+		entries = append(entries, e)
+		switch {
+		case ok:
+		case api.SendBlocked(code) && code != "daily_limit":
+			status = "fail"
+			blocked = append(blocked, fmt.Sprintf("%s cannot send: %s", addr, strings.TrimSuffix(dash(str(m, "send_reason")), ".")))
+		case m["can_send"] != nil && code != "daily_limit" && code != "receive_only":
+			if status == "ok" {
+				status = "warn"
+			}
+			blocked = append(blocked, fmt.Sprintf("%s cannot send: %s", addr, strings.TrimSuffix(dash(str(m, "send_reason")), ".")))
+		}
+	}
+	detail := fmt.Sprintf("%d mailbox(es), %d can send now", len(page.Data), canSend)
+	if len(blocked) > 0 {
+		detail += "; " + strings.Join(blocked, "; ")
+	}
+	if len(notes) > 0 {
+		detail += "; " + strings.Join(notes, "; ")
+	}
+	return check{"mailboxes", status, detail}, entries
+}
+
+// num reads a JSON number as an int.
+func num(v any) (int, bool) {
+	switch n := v.(type) {
+	case float64:
+		return int(n), true
+	case int:
+		return n, true
+	case json.Number:
+		i, err := n.Int64()
+		return int(i), err == nil
+	}
+	return 0, false
 }
 
 // recordKind buckets a DNS record into SPF, DKIM, DMARC, MX or other.
@@ -54,10 +145,10 @@ func worst(a, b string) string {
 	return a
 }
 
-func (a *App) doctor(ctx context.Context) error {
+func (a *App) doctor(ctx context.Context, strict bool) error {
 	p := a.P()
 	report := map[string]any{"version": build.Version, "commit": build.Commit, "os": runtime.GOOS + "/" + runtime.GOARCH,
-		"profile": a.ProfileName(), "base_url": a.BaseURL(), "app_url": AppURL(a.BaseURL())}
+		"profile": a.ProfileName(), "base_url": a.BaseURL(), "app_url": a.appURL()}
 	checks := []check{{Name: "version", Status: "ok", Detail: fmt.Sprintf("sendio %s (%s/%s)", build.Version, runtime.GOOS, runtime.GOARCH)}}
 	var failure *api.Error
 
@@ -155,6 +246,11 @@ func (a *App) doctor(ctx context.Context) error {
 			}
 			checks = append(checks, check{"domains", st, detail})
 		}
+		mc, mailboxes := a.mailboxCheck(ctx, c)
+		if mailboxes != nil {
+			report["mailboxes"] = mailboxes
+		}
+		checks = append(checks, mc)
 		if resp, err := c.Do(ctx, &api.Request{Method: "GET", Path: "/webhooks", Query: map[string][]string{"limit": {"100"}}}); err == nil {
 			var page struct {
 				Data    []map[string]any `json:"data"`
@@ -206,14 +302,36 @@ func (a *App) doctor(ctx context.Context) error {
 	}
 	report["checks"] = checks
 	ok := true
+	var failed, warned []string
 	for _, ch := range checks {
-		if ch.Status == "fail" {
+		switch ch.Status {
+		case "fail":
 			ok = false
+			failed = append(failed, ch.Name)
+		case "warn":
+			if ch.Name != "update" {
+				warned = append(warned, ch.Name)
+			}
 		}
+	}
+	if strict && len(warned) > 0 {
+		ok = false
 	}
 	report["ok"] = ok
 	if err := p.Result(report, func(w io.Writer) { a.printDoctor(w, checks, report) }); err != nil {
 		return err
+	}
+	if failure == nil && !ok {
+		names := append(failed, warned...)
+		if !strict {
+			names = failed
+		}
+		failure = &api.Error{Exit: api.ExitAPI, Code: "doctor_failed", Message: "doctor found a problem: " + strings.Join(names, ", ") + "."}
+	}
+	if failure != nil && !p.Machine {
+		// The checks above already show the problem: printing the error
+		// again repeated it word for word (SENDIO-1098).
+		return silentExit(failure.Exit)
 	}
 	if failure != nil {
 		return failure

@@ -1,5 +1,5 @@
 // Package freeinbox is the client side of send.io's anonymous agent inbox
-// (contracts/free-inbox/PROTOCOL.md, protocol v1): keys derived from one client-held seed,
+// (packages/contracts/free-inbox/PROTOCOL.md, protocol v1): keys derived from one client-held seed,
 // sealed envelopes opened locally, the relay's HTTP and WebSocket APIs,
 // and the local storage shared with the Node SDK (~/.sendio/free).
 package freeinbox

@@ -21,7 +21,7 @@ import (
 
 // Client talks to a relay over HTTP.
 type Client struct {
-	// Relay is the relay origin, e.g. https://relay.sendioinbox.com.
+	// Relay is the relay origin, e.g. https://relay.sendiomail.com.
 	Relay     string
 	HTTP      *http.Client
 	UserAgent string

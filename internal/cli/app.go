@@ -14,12 +14,16 @@ import (
 	"os/exec"
 	"os/signal"
 	"runtime"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/charmbracelet/huh"
 	"github.com/pkg/browser"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"golang.org/x/term"
 
 	"send.io/cli/internal/api"
@@ -58,6 +62,7 @@ type App struct {
 	Keyring    config.Keyring
 
 	g       globals
+	args    []string // the command line, for checkFlagValues
 	printer *out.Printer
 	agent   bool
 	store   *config.Store
@@ -70,6 +75,7 @@ type App struct {
 
 type globals struct {
 	profile, apiKey, baseURL, jq, agent string
+	requestTimeout                      string
 	json, quiet, noColor, yes, dryRun   bool
 	insecureStorage                     bool
 }
@@ -78,7 +84,7 @@ type globals struct {
 func NewApp() *App {
 	home, _ := os.UserHomeDir()
 	wd, _ := os.Getwd()
-	return &App{
+	a := &App{
 		Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr,
 		Getenv: os.Getenv, Environ: os.Environ,
 		StdinTTY:  term.IsTerminal(int(os.Stdin.Fd())),
@@ -88,17 +94,20 @@ func NewApp() *App {
 			browser.Stdout, browser.Stderr = io.Discard, io.Discard
 			return browser.OpenURL(u)
 		},
-		Hostname: os.Hostname,
-		LookPath: exec.LookPath,
-		RunCmd: func(name string, args ...string) error {
-			c := exec.Command(name, args...)
-			c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stderr, os.Stderr
-			return c.Run()
-		},
+		Hostname:   os.Hostname,
+		LookPath:   exec.LookPath,
 		Executable: os.Executable,
 		HomeDir:    home, WorkDir: wd,
 		Now: time.Now,
 	}
+	// Stdin is read at run time, so a caller can hand a secret to the
+	// program on stdin instead of in its arguments (env pull --vercel).
+	a.RunCmd = func(name string, args ...string) error {
+		c := exec.Command(name, args...)
+		c.Stdin, c.Stdout, c.Stderr = a.Stdin, os.Stderr, os.Stderr
+		return c.Run()
+	}
+	return a
 }
 
 func (a *App) env(k string) string {
@@ -261,21 +270,68 @@ func (a *App) BaseURL() string {
 	return strings.TrimRight(strings.TrimSpace(v), "/")
 }
 
-// AppURL derives the web app origin from the API origin (api.X → X).
+// AppURL derives the web app origin from the API origin: api.X → app.X
+// (api.send.io → app.send.io). It used to strip "api." to X, but send.io
+// redirects to the marketing site, where every app path is a 404
+// (SENDIO-1100). Another origin (localhost, a custom API) is the app too.
 func AppURL(base string) string {
 	u, err := url.Parse(base)
 	if err != nil || u.Host == "" {
-		return "https://send.io"
+		return "https://app.send.io"
 	}
-	host := strings.TrimPrefix(u.Host, "api.")
+	host := u.Host
+	if rest, ok := strings.CutPrefix(host, "api."); ok {
+		host = "app." + rest
+	}
 	return u.Scheme + "://" + host
+}
+
+// appURL is the web app origin: SENDIO_APP_URL, else derived from the API
+// origin.
+func (a *App) appURL() string {
+	if v := strings.TrimRight(strings.TrimSpace(a.env("SENDIO_APP_URL")), "/"); v != "" {
+		if !strings.Contains(v, "://") {
+			v = "https://" + v
+		}
+		return v
+	}
+	return AppURL(a.BaseURL())
 }
 
 func (a *App) baseHTTP() *http.Client {
 	if a.HTTP != nil {
 		return a.HTTP
 	}
-	return &http.Client{Timeout: 2 * time.Minute}
+	return &http.Client{Timeout: a.requestTimeout()}
+}
+
+// requestTimeout bounds one API request: --request-timeout, else
+// SENDIO_REQUEST_TIMEOUT, else 60s. Streams (listen, logs tail) are bounded
+// only until they connect. SENDIO-1272.
+func (a *App) requestTimeout() time.Duration {
+	d, _ := a.parseRequestTimeout()
+	return d
+}
+
+func (a *App) parseRequestTimeout() (time.Duration, error) {
+	v := strings.TrimSpace(a.g.requestTimeout)
+	src := "--request-timeout"
+	if v == "" {
+		v, src = strings.TrimSpace(a.env("SENDIO_REQUEST_TIMEOUT")), "SENDIO_REQUEST_TIMEOUT"
+	}
+	if v == "" {
+		return api.DefaultTimeout, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil {
+		if n, nerr := strconv.Atoi(v); nerr == nil {
+			d, err = time.Duration(n)*time.Second, nil
+		}
+	}
+	if err != nil || d <= 0 {
+		return api.DefaultTimeout, api.UsageError("%s must be a duration such as 30s or 2m, not %q", src, v)
+	}
+	return d, nil
 }
 
 // credential describes where the token for this invocation comes from.
@@ -316,7 +372,8 @@ func userAgent() string {
 // Client builds the API client for this invocation. requireAuth fails with
 // exit 3 when there is no credential.
 func (a *App) Client(requireAuth bool) (*api.Client, error) {
-	c := &api.Client{BaseURL: a.BaseURL(), HTTP: a.baseHTTP(), UserAgent: userAgent(), DryRun: a.g.dryRun, OnDryRun: a.printDryRun, Progress: a.progress}
+	c := &api.Client{BaseURL: a.BaseURL(), HTTP: a.baseHTTP(), UserAgent: userAgent(), DryRun: a.g.dryRun, OnDryRun: a.printDryRun, Progress: a.progress,
+		Timeout: a.requestTimeout()}
 	cred, err := a.credential()
 	if err != nil {
 		return nil, err
@@ -333,11 +390,12 @@ func (a *App) Client(requireAuth bool) (*api.Client, error) {
 	return c, nil
 }
 
+// redact hides the whole token; only the public mx_ marker of an API key stays.
 func redact(tok string) string {
-	if len(tok) <= 8 {
-		return "…"
+	if strings.HasPrefix(tok, "mx_") {
+		return "mx_…"
 	}
-	return tok[:7] + "…"
+	return "…"
 }
 
 // printDryRun shows the request --dry-run did not send.
@@ -403,6 +461,8 @@ func (a *App) Run(args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	root := a.Root()
+	a.prescanOutputFlags(args)
+	a.args = args
 	root.SetArgs(args)
 	root.SetIn(a.Stdin)
 	root.SetOut(a.Stdout)
@@ -440,6 +500,63 @@ func (a *App) Run(args []string) int {
 	return e.Exit
 }
 
+// prescanOutputFlags reads the flags that choose the output mode before
+// cobra parses the command line. An unknown flag or command stops cobra's
+// parsing before it reaches --agent no or --json, so the usage error came
+// out as agent-mode JSON even with --agent no (SENDIO-1275).
+func (a *App) prescanOutputFlags(args []string) {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			return
+		}
+		name, val, hasVal := strings.Cut(arg, "=")
+		switch name {
+		case "--agent":
+			if !hasVal && i+1 < len(args) {
+				val, hasVal = args[i+1], true
+				i++
+			}
+			if hasVal {
+				a.g.agent = val
+			}
+		case "--json":
+			a.g.json = !hasVal || val == "true" || val == "1"
+		case "--no-color":
+			a.g.noColor = !hasVal || val == "true" || val == "1"
+		case "--quiet", "-q":
+			a.g.quiet = !hasVal || val == "true" || val == "1"
+		}
+	}
+}
+
+// checkFlagValues refuses a flag that took the next flag as its value
+// (`--fallback-value --json` set the value to "--json"): almost always a
+// missing value. --flag=--value still passes; so do values such as -1.
+func checkFlagValues(cmd *cobra.Command, args []string) error {
+	for i := 0; i+1 < len(args); i++ {
+		arg, next := args[i], args[i+1]
+		if arg == "--" {
+			return nil
+		}
+		if len(next) < 3 || !strings.HasPrefix(next, "--") || !unicode.IsLetter(rune(next[2])) || strings.Contains(arg, "=") {
+			continue
+		}
+		var f *pflag.Flag
+		switch {
+		case strings.HasPrefix(arg, "--"):
+			f = cmd.Flags().Lookup(arg[2:])
+		case len(arg) == 2 && arg[0] == '-':
+			f = cmd.Flags().ShorthandLookup(arg[1:])
+		}
+		if f != nil && f.NoOptDefVal == "" {
+			return &api.Error{Exit: api.ExitUsage, Code: "usage_error", Message: "missing value for --" + f.Name,
+				Hint: "Give a value, or write --" + f.Name + "=" + next + " if the value really starts with --."}
+		}
+	}
+	return nil
+}
+
 // Root builds the command tree.
 func (a *App) Root() *cobra.Command {
 	root := &cobra.Command{
@@ -455,6 +572,12 @@ destructive commands require --yes. See "sendio commands --json".`,
 		SilenceUsage:  true,
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			if err := a.resolveModes(); err != nil {
+				return err
+			}
+			if err := checkFlagValues(cmd, a.args); err != nil {
+				return err
+			}
+			if _, err := a.parseRequestTimeout(); err != nil {
 				return err
 			}
 			if !a.showVersion {
@@ -496,6 +619,20 @@ destructive commands require --yes. See "sendio commands --json".`,
 	pf.BoolVarP(&a.g.yes, "yes", "y", false, "confirm destructive actions without prompting")
 	pf.BoolVar(&a.g.dryRun, "dry-run", false, "print write requests instead of sending them")
 	pf.BoolVar(&a.g.insecureStorage, "insecure-storage", false, "store credentials in a 0600 file instead of the OS keyring")
+	pf.StringVar(&a.g.requestTimeout, "request-timeout", "", "give up on an API request after this long, e.g. 30s or 2m (env SENDIO_REQUEST_TIMEOUT, default 60s)")
+
+	// Shell completion of global flag values (SENDIO-1271).
+	_ = root.RegisterFlagCompletionFunc("profile", func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+		var names []string
+		if cfg, err := a.Config(); err == nil {
+			for n := range cfg.Profiles {
+				names = append(names, n)
+			}
+		}
+		sort.Strings(names)
+		return names, cobra.ShellCompDirectiveNoFileComp
+	})
+	_ = root.RegisterFlagCompletionFunc("agent", cobra.FixedCompletions([]string{"auto", "yes", "no"}, cobra.ShellCompDirectiveNoFileComp))
 
 	a.addResourceCommands(root)
 	a.addAuthCommands(root)
@@ -506,6 +643,7 @@ destructive commands require --yes. See "sendio commands --json".`,
 	a.addAPICommand(root)
 	a.addMCPCommands(root)
 	a.addAgentCommands(root)
+	a.addEnvCommands(root)
 	a.addDoctorCommand(root)
 	a.addMiscCommands(root)
 	for _, ext := range extensions {

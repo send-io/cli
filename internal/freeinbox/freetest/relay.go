@@ -1,4 +1,4 @@
-// Package freetest is an in-memory relay implementing contracts/free-inbox/PROTOCOL.md's
+// Package freetest is an in-memory relay implementing packages/contracts/free-inbox/PROTOCOL.md's
 // HTTP and WebSocket APIs, for tests of the CLI and the MCP tools.
 package freetest
 
@@ -69,6 +69,10 @@ type Relay struct {
 	Difficulty int
 	// Taken addresses report taken in /v1/check.
 	Taken map[string]bool
+	// holds are the relay's 10 minute holds: an address a check found
+	// available is held for its hold token, and reads "taken" to every
+	// other check or create (as the real relay does).
+	holds map[string]string
 	// Acks counts ack frames/requests.
 	Acks int
 	// AuthCount counts successful WebSocket auths.
@@ -77,7 +81,7 @@ type Relay struct {
 
 // New starts a fake relay.
 func New() *Relay {
-	r := &Relay{inboxes: map[string]*inbox{}, msgs: map[string][]*msg{}, chal: map[string]bool{}, Difficulty: 8, Taken: map[string]bool{}}
+	r := &Relay{inboxes: map[string]*inbox{}, msgs: map[string][]*msg{}, chal: map[string]bool{}, Difficulty: 8, Taken: map[string]bool{}, holds: map[string]string{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, 200, map[string]any{"ok": true, "version": "fake"})
@@ -107,7 +111,7 @@ func (r *Relay) check(w http.ResponseWriter, req *http.Request) {
 		writeJSON(w, 200, map[string]any{"address": addr, "available": false, "reason": "invalid", "suggestions": []string{}})
 		return
 	}
-	if r.inboxes[addr] != nil || r.Taken[addr] {
+	if r.inboxes[addr] != nil || r.Taken[addr] || r.holds[addr] != "" {
 		var sug []string
 		for i := 2; i <= 9 && len(sug) < 3; i++ {
 			a := name + strconv.Itoa(i) + "@" + org + "." + Pool
@@ -118,7 +122,10 @@ func (r *Relay) check(w http.ResponseWriter, req *http.Request) {
 		writeJSON(w, 200, map[string]any{"address": addr, "available": false, "reason": "taken", "suggestions": sug})
 		return
 	}
-	writeJSON(w, 200, map[string]any{"address": addr, "available": true, "hold_token": "hold-" + name, "suggestions": []string{}})
+	hb := make([]byte, 8)
+	_, _ = rand.Read(hb)
+	r.holds[addr] = "hold-" + hex.EncodeToString(hb)
+	writeJSON(w, 200, map[string]any{"address": addr, "available": true, "hold_token": r.holds[addr], "suggestions": []string{}})
 }
 
 func (r *Relay) pow(w http.ResponseWriter, _ *http.Request) {
@@ -137,6 +144,7 @@ func (r *Relay) create(w http.ResponseWriter, req *http.Request) {
 		SignPub string            `json:"sign_pub"`
 		BoxPub  string            `json:"box_pub"`
 		PoW     map[string]string `json:"pow"`
+		Hold    string            `json:"hold_token"`
 	}
 	_ = json.NewDecoder(req.Body).Decode(&body)
 	r.mu.Lock()
@@ -147,7 +155,7 @@ func (r *Relay) create(w http.ResponseWriter, req *http.Request) {
 	}
 	delete(r.chal, body.PoW["challenge"])
 	addr := strings.ToLower(body.Address)
-	if r.inboxes[addr] != nil || r.Taken[addr] {
+	if r.inboxes[addr] != nil || r.Taken[addr] || (r.holds[addr] != "" && r.holds[addr] != body.Hold) {
 		writeJSON(w, 409, map[string]any{"error": "taken", "message": "taken", "suggestions": []string{}})
 		return
 	}
@@ -157,6 +165,7 @@ func (r *Relay) create(w http.ResponseWriter, req *http.Request) {
 		writeJSON(w, 400, map[string]any{"error": "invalid", "message": "bad keys"})
 		return
 	}
+	delete(r.holds, addr)
 	in := &inbox{address: addr, signPub: sp}
 	copy(in.boxPub[:], bp)
 	r.inboxes[addr] = in

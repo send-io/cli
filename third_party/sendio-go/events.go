@@ -44,6 +44,43 @@ type SendEventRequest struct {
 	ContactId string         `json:"contact_id,omitempty"`
 	Email     string         `json:"email,omitempty"`
 	Payload   map[string]any `json:"payload,omitempty"`
+	// OccurredAt is when the event happened (RFC 3339), for a sender that
+	// delivers late: within the last 7 days (older history goes through
+	// Events.Import). Segment rules read it; automations still start now.
+	// Empty means now.
+	OccurredAt string `json:"occurred_at,omitempty"`
+}
+
+// ImportEventsRequest loads the history of events that happened before you
+// sent them, for segment rules: 1 to 1000 items per request.
+type ImportEventsRequest struct {
+	Events []ImportEventItem `json:"events"`
+}
+
+// ImportEventItem is one contact's history of one event. Give ContactId or
+// Email. LastAt and FirstAt are an RFC 3339 time or a date (YYYY-MM-DD,
+// taken as UTC), FirstAt <= LastAt <= now; FirstAt defaults to LastAt and
+// Count to 1.
+type ImportEventItem struct {
+	Event     string `json:"event"`
+	ContactId string `json:"contact_id,omitempty"`
+	Email     string `json:"email,omitempty"`
+	LastAt    string `json:"last_at"`
+	FirstAt   string `json:"first_at,omitempty"`
+	Count     int    `json:"count,omitempty"`
+}
+
+// ImportEventsResponse counts the items imported and lists those skipped
+// (Reason "contact_not_found": an import never creates a contact).
+type ImportEventsResponse struct {
+	Object   string               `json:"object"`
+	Imported int                  `json:"imported"`
+	Skipped  []ImportEventSkipped `json:"skipped"`
+}
+
+type ImportEventSkipped struct {
+	Index  int    `json:"index"`
+	Reason string `json:"reason"`
 }
 
 type SendEventResponse struct {
@@ -88,6 +125,8 @@ type EventsSvc interface {
 	Remove(identifier string) (DeleteEventResponse, error)
 	SendWithContext(ctx context.Context, params *SendEventRequest) (SendEventResponse, error)
 	Send(params *SendEventRequest) (SendEventResponse, error)
+	ImportWithContext(ctx context.Context, params *ImportEventsRequest) (ImportEventsResponse, error)
+	Import(params *ImportEventsRequest) (ImportEventsResponse, error)
 }
 
 type EventsSvcImpl struct {
@@ -238,4 +277,32 @@ func (s *EventsSvcImpl) SendWithContext(ctx context.Context, params *SendEventRe
 // Send sends an Event to trigger automations
 func (s *EventsSvcImpl) Send(params *SendEventRequest) (SendEventResponse, error) {
 	return s.SendWithContext(context.Background(), params)
+}
+
+// ImportWithContext loads event history (last time, first time, count per
+// contact and event) for segment rules. It starts no automation and creates
+// no contact: items for unknown contacts are listed in Skipped. A malformed
+// item fails the whole request. Admins only.
+// https://developer.send.io/docs/api
+func (s *EventsSvcImpl) ImportWithContext(ctx context.Context, params *ImportEventsRequest) (ImportEventsResponse, error) {
+	if params == nil || len(params.Events) == 0 {
+		return ImportEventsResponse{}, ErrEventImportEmpty
+	}
+	req, err := s.client.NewRequest(ctx, http.MethodPost, "events/import", params)
+	if err != nil {
+		return ImportEventsResponse{}, ErrFailedToCreateEventImportRequest
+	}
+
+	resp := new(ImportEventsResponse)
+	_, err = s.client.Perform(req, resp)
+	if err != nil {
+		return ImportEventsResponse{}, err
+	}
+
+	return *resp, nil
+}
+
+// Import loads event history for segment rules.
+func (s *EventsSvcImpl) Import(params *ImportEventsRequest) (ImportEventsResponse, error) {
+	return s.ImportWithContext(context.Background(), params)
 }

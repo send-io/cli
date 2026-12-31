@@ -1,6 +1,7 @@
 package tmpl
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -38,11 +39,19 @@ const MaxOutput = 10 << 20
 
 // Render parses and renders src in one step.
 func Render(src string, data any, o Options) (string, error) {
+	return RenderContext(context.Background(), src, data, o)
+}
+
+// RenderContext checks cancellation before parsing and during execution.
+func RenderContext(ctx context.Context, src string, data any, o Options) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	t, err := Parse(src)
 	if err != nil {
 		return "", err
 	}
-	return t.Render(data, o)
+	return t.RenderContext(ctx, data, o)
 }
 
 type frame struct {
@@ -52,18 +61,32 @@ type frame struct {
 	parent *frame
 }
 
+// A single budget covers all branches, including loops that emit no bytes.
+// Gallery templates use under 100 steps and a 2,000-row receipt about 46k;
+// 500k leaves room for large transactional and report emails while still
+// bounding a template whose loops multiply (SENDIO-1580).
+const maxWork = 500_000
+
 type renderer struct {
-	o    Options
-	sb   strings.Builder
-	root *frame
+	ctx       context.Context
+	remaining int
+	o         Options
+	sb        strings.Builder
+	root      *frame
+	place     Placer
 }
 
 type renderPanic struct{ err error }
 
 // Render renders the template with data (maps, slices and scalars as
 // encoding/json decodes them; other maps and slices work through reflection).
-func (t *Template) Render(data any, o Options) (out string, err error) {
-	r := &renderer{o: o}
+func (t *Template) Render(data any, o Options) (string, error) {
+	return t.RenderContext(context.Background(), data, o)
+}
+
+// RenderContext renders a parsed template with cancellation and a fresh budget.
+func (t *Template) RenderContext(ctx context.Context, data any, o Options) (out string, err error) {
+	r := &renderer{o: o, ctx: ctx, remaining: maxWork}
 	r.root = &frame{ctx: data, data: map[string]any{}}
 	r.root.data["root"] = data
 	defer func() {
@@ -75,6 +98,7 @@ func (t *Template) Render(data any, o Options) (out string, err error) {
 			panic(v)
 		}
 	}()
+	r.checkContext()
 	r.nodes(t.root, r.root)
 	return r.sb.String(), nil
 }
@@ -90,8 +114,23 @@ func (r *renderer) fail(line, col int, format string, args ...any) {
 	panic(renderPanic{&RenderError{Line: line, Col: col, Msg: fmt.Sprintf(format, args...)}})
 }
 
+func (r *renderer) checkContext() {
+	if err := r.ctx.Err(); err != nil {
+		panic(renderPanic{err})
+	}
+}
+
+func (r *renderer) spend(n int) {
+	r.checkContext()
+	if n > r.remaining {
+		panic(renderPanic{fmt.Errorf("template work limit exceeded (%d steps)", maxWork)})
+	}
+	r.remaining -= n
+}
+
 func (r *renderer) nodes(ns []node, f *frame) {
 	for _, n := range ns {
+		r.spend(1)
 		switch n := n.(type) {
 		case *textNode:
 			r.write(n.s)
@@ -104,7 +143,9 @@ func (r *renderer) nodes(ns []node, f *frame) {
 }
 
 func (r *renderer) out(v any, escape bool) {
-	s := toString(v)
+	// A value inside a link is checked and URL-encoded (urlctx.go,
+	// SENDIO-1062, SENDIO-1177).
+	s := r.place.Place(r.sb.String(), toString(v), r.o.Escape, !escape)
 	if escape && r.o.Escape {
 		s = EscapeHTML(s)
 	}
@@ -173,6 +214,7 @@ func (r *renderer) evalCall(c *call, f *frame, line, col int) any {
 }
 
 func (r *renderer) eval(e expr, f *frame, line, col int) any {
+	r.spend(1)
 	switch e.kind {
 	case eString:
 		return e.str
@@ -407,12 +449,19 @@ func (r *renderer) withFrame(f *frame, ctx any, bp []string, bpVals []any, data 
 }
 
 func (r *renderer) each(b *blockNode, f *frame, v any) {
+	// Reserve every iteration before iterate copies values or sorts keys.
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Array, reflect.Slice, reflect.Map:
+		r.spend(rv.Len())
+	}
 	keys, vals, ok := iterate(v)
 	if !ok || len(vals) == 0 {
 		r.nodes(b.inverse, f)
 		return
 	}
 	for i := range vals {
+		r.checkContext()
 		data := map[string]any{"index": float64(i), "key": keys[i], "first": i == 0, "last": i == len(vals)-1}
 		r.nodes(b.body, r.withFrame(f, vals[i], b.blockParams, []any{vals[i], keys[i]}, data))
 	}

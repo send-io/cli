@@ -48,7 +48,7 @@ func (a *App) typedField(v string) (any, error) {
 
 func (a *App) addAPICommand(root *cobra.Command) {
 	var rawFields, typedFields, headers []string
-	var input string
+	var input, methodFlag string
 	var paginate, include bool
 	cmd := &cobra.Command{
 		Use:   "api [METHOD] <path>",
@@ -59,14 +59,22 @@ func (a *App) addAPICommand(root *cobra.Command) {
 false, null, numbers, JSON, or @file for a file's contents). Fields go to
 the query string for GET and to a JSON body otherwise. --input sends a raw
 body (@file or - for stdin). --paginate follows has_more/after cursors and
-prints one item per line. Works with /compat/* provider-compatible paths.`,
+prints one item per line. Works with /compat/* provider-compatible paths.
+
+<path> can be a full URL, but your API key is only sent to the configured API
+host (--base-url / SENDIO_BASE_URL); any other host is refused. Plain http is
+refused too, except for localhost, 127.0.0.1 and ::1.`,
 		Example: `  sendio api GET /domains --jq '.data[].name'
   sendio api POST /emails -f from=hi@acme.dev -f to=ada@example.com -f subject=Hi -f text=Hello
   sendio api /contacts --paginate --jq .email
+  sendio api -X DELETE /webhooks/wh_123
   sendio api POST /compat/postmark/email --input @message.json -H 'X-Postmark-Server-Token: …'`,
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			method, path := "", args[0]
+			method, path := strings.ToUpper(methodFlag), args[0]
+			if method != "" && len(args) == 2 {
+				return api.UsageError("pass the method once: -X %s <path> or %s <path>", method, method)
+			}
 			if len(args) == 2 {
 				method, path = strings.ToUpper(args[0]), args[1]
 			} else if contains(httpMethods, strings.ToUpper(args[0])) {
@@ -192,6 +200,9 @@ prints one item per line. Works with /compat/* provider-compatible paths.`,
 	f.StringArrayVarP(&headers, "header", "H", nil, "add a request header 'Name: value'")
 	f.BoolVar(&paginate, "paginate", false, "follow cursor pagination, printing one item per line")
 	f.BoolVarP(&include, "include", "i", false, "include the response status and headers")
+	// -X like curl and gh api (SENDIO-1271).
+	f.StringVarP(&methodFlag, "method", "X", "", "HTTP method (same as giving it before the path): "+strings.Join(httpMethods, ", "))
+	_ = cmd.RegisterFlagCompletionFunc("method", cobra.FixedCompletions(httpMethods, cobra.ShellCompDirectiveNoFileComp))
 	root.AddCommand(cmd)
 }
 

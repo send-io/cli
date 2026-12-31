@@ -7,7 +7,7 @@
 // a throwaway package next to a Tool type that keeps Method/Path/Family/Upload
 // (the backend hides them from JSON), run it and write its output.
 //
-//	go run ./internal/spec/gen -src ../backend/core/internal/transport/mcp/mcp.go -out internal/spec/tools.json
+//	go run ./internal/spec/gen -src ../../backend/core/internal/transport/mcp/mcp.go -out internal/spec/tools.json
 package main
 
 import (
@@ -20,7 +20,7 @@ import (
 )
 
 func main() {
-	src := flag.String("src", "../backend/core/internal/transport/mcp/mcp.go", "path to the backend mcp.go")
+	src := flag.String("src", "../../backend/core/internal/transport/mcp/mcp.go", "path to the backend mcp.go")
 	out := flag.String("out", "internal/spec/tools.json", "output file")
 	check := flag.Bool("check", false, "exit 1 when the output file is stale instead of writing it")
 	flag.Parse()

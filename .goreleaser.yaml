@@ -1,5 +1,5 @@
 # GoReleaser config for the sendio CLI (send.io).
-# Source: https://gitlab.com/foomonk/sendio/send-io-core (cli/).
+# Source: https://gitlab.com/foomonk/sendio/send-io-core (integrations/cli/).
 #
 #   goreleaser check
 #   goreleaser release --snapshot --clean            # local, nothing published
@@ -9,7 +9,6 @@
 #   - GitHub owner/repo for releases (send-io/cli), Homebrew tap
 #     (send-io/homebrew-tap) and Scoop bucket (send-io/scoop-bucket)
 #   - ghcr.io/send-io/cli image name
-#   - license (no LICENSE file in the repo yet, so packages say "Proprietary")
 #   - signing / notarization credentials (sections commented out below)
 #
 # Env used by a real release: GITHUB_TOKEN (release + ghcr),
@@ -79,7 +78,7 @@ homebrew_casks:
     binaries: [sendio]
     homepage: https://send.io
     description: "send.io CLI: send email, manage domains, templates, contacts and more"
-    license: Proprietary # TODO: real license
+    license: MIT
     commit_author:
       name: sendio-bot
       email: support@send.io
@@ -98,7 +97,7 @@ scoops:
   - name: sendio
     homepage: https://send.io
     description: "send.io CLI: send email, manage domains, templates, contacts and more"
-    license: Proprietary # TODO: real license
+    license: MIT
     commit_author:
       name: sendio-bot
       email: support@send.io
@@ -116,7 +115,7 @@ nfpms:
     maintainer: "send.io <support@send.io>"
     homepage: https://send.io
     description: "send.io CLI: send email, manage domains, templates, contacts and more"
-    license: Proprietary # TODO: real license
+    license: MIT
     formats: [deb, rpm]
     bindir: /usr/bin
     section: utils

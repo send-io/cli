@@ -32,7 +32,9 @@ webhook endpoints subscribed to it (--deliver webhooks), or both.
 
 --override sets a field of the payload by its dotted path: path=value sets a
 string, path:=json any JSON value (number, boolean, array, object).
-"sendio trigger --list" lists the events.`,
+"sendio trigger --list" lists the events it can send, and the webhook
+events it has no test sample for yet (sendio listen still receives those
+when they really happen).`,
 		Example: `  sendio trigger email.delivered
   sendio trigger email.bounced --override data.bounce.type=Permanent --override 'data.to:=["ada@example.com"]'
   sendio trigger contact.created --deliver both
@@ -77,31 +79,49 @@ type triggerEvent struct {
 	Description string `json:"description"`
 }
 
-func (a *App) triggerEvents(ctx context.Context, c *api.Client) ([]triggerEvent, error) {
+type triggerCatalogue struct {
+	Data []triggerEvent `json:"data"`
+	// NotTestable: webhook events that exist but have no test sample yet.
+	NotTestable []string `json:"not_testable"`
+}
+
+func (a *App) triggerCatalogue(ctx context.Context, c *api.Client) (*triggerCatalogue, error) {
 	resp, err := c.Do(ctx, &api.Request{Method: "GET", Path: "/v0/cli/trigger/events"})
 	if err != nil {
 		return nil, err
 	}
-	var body struct {
-		Data []triggerEvent `json:"data"`
-	}
+	var body triggerCatalogue
 	if err := resp.Decode(&body); err != nil {
 		return nil, api.Errorf(api.ExitAPI, "invalid_response", "trigger events: %v", err)
 	}
-	return body.Data, nil
+	if body.NotTestable == nil {
+		body.NotTestable = []string{}
+	}
+	return &body, nil
+}
+
+func (a *App) triggerEvents(ctx context.Context, c *api.Client) ([]triggerEvent, error) {
+	cat, err := a.triggerCatalogue(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	return cat.Data, nil
 }
 
 func (a *App) triggerList(ctx context.Context, c *api.Client) error {
-	evs, err := a.triggerEvents(ctx, c)
+	cat, err := a.triggerCatalogue(ctx, c)
 	if err != nil {
 		return err
 	}
-	return a.P().Result(map[string]any{"data": evs}, func(w io.Writer) {
-		rows := make([][]string, 0, len(evs))
-		for _, e := range evs {
+	return a.P().Result(map[string]any{"data": cat.Data, "not_testable": cat.NotTestable}, func(w io.Writer) {
+		rows := make([][]string, 0, len(cat.Data))
+		for _, e := range cat.Data {
 			rows = append(rows, []string{e.Event, e.Description})
 		}
 		a.P().Table(w, []string{"event", "description"}, rows)
+		if len(cat.NotTestable) > 0 {
+			fmt.Fprintf(w, "\n%s %s\n", a.P().S().Dim.Render("No test sample yet (sendio listen still receives the real ones):"), strings.Join(cat.NotTestable, ", "))
+		}
 	})
 }
 

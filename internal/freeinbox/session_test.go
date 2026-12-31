@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -308,5 +309,41 @@ func TestStreamClaimOneOfTwo(t *testing.T) {
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// SENDIO-1091: `inbox check` holds the address; the create that follows
+// on the same machine must use that hold, not be refused by it.
+func TestCheckThenCreate(t *testing.T) {
+	r := freetest.New()
+	t.Cleanup(r.Close)
+	c := &freeinbox.Client{Relay: r.URL}
+	st := &freeinbox.Store{Root: t.TempDir()}
+	ctx := context.Background()
+	chk, err := freeinbox.CheckAvailable(ctx, c, st, "cliqb", "launchqa")
+	if err != nil || !chk.Available {
+		t.Fatalf("check: %v %+v", err, chk)
+	}
+	// Checking again on this machine still says available.
+	if again, err := freeinbox.CheckAvailable(ctx, c, st, "cliqb", "launchqa"); err != nil || !again.Available || again.HoldToken != chk.HoldToken {
+		t.Fatalf("second check: %v %+v", err, again)
+	}
+	// Another machine (no saved hold) sees it taken.
+	other := &freeinbox.Store{Root: t.TempDir()}
+	if o, _ := freeinbox.CheckAvailable(ctx, c, other, "cliqb", "launchqa"); o.Available || o.Reason != "taken" {
+		t.Fatalf("other machine: %+v", o)
+	}
+	res, err := freeinbox.Create(ctx, c, st, freeinbox.CreateOptions{Name: "cliqb", Org: "launchqa"})
+	if err != nil || res.Address != "cliqb@launchqa."+freetest.Pool {
+		t.Fatalf("create after check: %v %+v", err, res)
+	}
+	if st.Hold(res.Address) != "" {
+		t.Fatal("hold token kept after create")
+	}
+	// Now it exists: taken, in plain words.
+	_, err = freeinbox.Create(ctx, c, st, freeinbox.CreateOptions{Name: "cliqb", Org: "launchqa"})
+	var te *freeinbox.TakenError
+	if !errors.As(err, &te) || !strings.Contains(err.Error(), "someone already has it") {
+		t.Fatalf("err = %v", err)
 	}
 }

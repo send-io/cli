@@ -875,3 +875,89 @@ func FromMustachio(src string) (string, error) {
 	}
 	return finish(out.String())
 }
+
+// ---------------------------------------------------------------------------
+// MailerSend (its subset of Twig)
+// ---------------------------------------------------------------------------
+
+var (
+	msRefRe       = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*$`)
+	msArithRe     = regexp.MustCompile(`\s[+\-*/~%]\s|^[^"']*[+*/~%]`)
+	msTwigCallRe  = regexp.MustCompile(`^([a-z_]+)\s*\((.*)\)$`)
+	msTwigNoArgRe = regexp.MustCompile(`^[a-z_]+$`)
+)
+
+// msFilters turns Twig filters (default('x'), upper, escape) into the
+// name:arg form applyFilters reads; escape is dropped (values are escaped
+// in the HTML part anyway).
+func msFilters(parts []string) ([]string, error) {
+	var out []string
+	for _, f := range parts {
+		f = strings.TrimSpace(f)
+		name, arg := f, ""
+		if m := msTwigCallRe.FindStringSubmatch(f); m != nil {
+			name, arg = m[1], strings.TrimSpace(m[2])
+		} else if !msTwigNoArgRe.MatchString(f) {
+			return nil, convErr("cannot read the filter " + f)
+		}
+		switch {
+		case name == "escape" || name == "e":
+		case arg != "":
+			out = append(out, name+":"+arg)
+		default:
+			out = append(out, name)
+		}
+	}
+	return out, nil
+}
+
+// FromMailerSend converts MailerSend's personalization language, a subset
+// of Twig: {{ var }} and {{ object.key }}, the filters default('x'), upper,
+// lower, length and escape (e), {% if %} / {% elseif %} / {% else %} /
+// {% endif %} with comparisons, and, or, not, and {% for item in list %}
+// ... {% endfor %} with loop.index0, loop.first and loop.last. Arithmetic
+// ({{ a + b }}), the keys filter, loop.index (1-based) and other tags are
+// refused with their line and column.
+func FromMailerSend(src string) (string, error) {
+	// value converts a reference with its filters (name|length) to a
+	// Handlebars expression; raw reports a raw filter.
+	value := func(r string, loops []string) (expr string, raw bool, err error) {
+		parts := splitFilters(r)
+		head := strings.TrimSpace(parts[0])
+		if msArithRe.MatchString(head) {
+			return "", false, convErr("arithmetic ({{ " + head + " }}) is not supported; pass the computed value in personalization")
+		}
+		p, ok, err := loopVar(head, loops)
+		if err != nil {
+			return "", false, err
+		}
+		if !ok {
+			if !msRefRe.MatchString(head) {
+				return "", false, convErr("cannot read the variable " + head + "; use {{ name }} or {{ object.key }}")
+			}
+			p = hbPath(strings.Split(head, "."))
+		}
+		filters, err := msFilters(parts[1:])
+		if err != nil {
+			return "", false, err
+		}
+		return applyFilters(p, filters, "MailerSend")
+	}
+	return convertJinja(src, jinjaDialect{
+		name: "MailerSend",
+		ref: func(r string, loops []string) (string, error) {
+			expr, _, err := value(r, loops)
+			return expr, err
+		},
+		output: func(inner string, loops []string) (string, error) {
+			expr, raw, err := value(inner, loops)
+			if err != nil {
+				return "", err
+			}
+			if raw {
+				return "{{{" + unwrap(expr) + "}}}", nil
+			}
+			return "{{" + unwrap(expr) + "}}", nil
+		},
+	})
+}

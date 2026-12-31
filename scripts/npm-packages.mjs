@@ -5,7 +5,7 @@
 //   goreleaser release --snapshot --clean     # or a real release
 //   node scripts/npm-packages.mjs [--dist dist] [--out dist/npm]
 //
-// Output (cli/dist/npm/ by default):
+// Output (integrations/cli/dist/npm/ by default):
 //   cli/                    @sendio/cli (shim + optionalDependencies)
 //   cli-<platform>-<arch>/  @sendio/cli-<platform>-<arch> (bin/sendio[.exe])
 //
@@ -78,7 +78,7 @@ const binaries = artifacts.filter(
 );
 if (binaries.length === 0) fail(`no binaries for supported platforms in ${opts.dist}/artifacts.json`);
 
-// GoReleaser artifact paths are relative to the directory it ran in (cli/).
+// GoReleaser artifact paths are relative to the directory it ran in (integrations/cli/).
 const resolveArtifact = (p) => {
   const candidates = [path.resolve(cliDir, p), path.resolve(path.dirname(opts.dist), p), path.resolve(p)];
   return candidates.find((c) => fs.existsSync(c)) ?? fail(`binary not found: ${p}`);
@@ -111,6 +111,7 @@ for (const a of binaries.sort((x, y) => `${x.goos}${x.goarch}`.localeCompare(`${
     path.join(dir, "README.md"),
     platformReadme.replaceAll("{{name}}", name).replaceAll("{{os}}", os).replaceAll("{{cpu}}", cpu),
   );
+  fs.copyFileSync(path.join(cliDir, "LICENSE"), path.join(dir, "LICENSE"));
   platformPkgs.push({ name, dir });
 }
 
@@ -120,6 +121,7 @@ fs.mkdirSync(path.join(mainDir, "bin"), { recursive: true });
 fs.copyFileSync(path.join(cliDir, "npm", "cli", "bin", "sendio.js"), path.join(mainDir, "bin", "sendio.js"));
 fs.chmodSync(path.join(mainDir, "bin", "sendio.js"), 0o755);
 fs.copyFileSync(path.join(cliDir, "npm", "cli", "README.md"), path.join(mainDir, "README.md"));
+fs.copyFileSync(path.join(cliDir, "LICENSE"), path.join(mainDir, "LICENSE"));
 const mainPkg = {
   ...template,
   version,

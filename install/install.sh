@@ -1,8 +1,8 @@
 #!/bin/sh
 # send.io CLI installer.
 #
-#   curl -fsSL https://send.io/install.sh | sh
-#   curl -fsSL https://send.io/install.sh | sh -s -- --version 1.2.3
+#   curl -fsSL https://app.send.io/install.sh | sh
+#   curl -fsSL https://app.send.io/install.sh | sh -s -- --version 1.2.3
 #
 # Environment:
 #   SENDIO_VERSION        version to install (default: latest release)
@@ -162,7 +162,7 @@ detect_os() {
     Linux) echo linux ;;
     MINGW* | MSYS* | CYGWIN* | Windows_NT)
       die "Windows detected. Run this in PowerShell instead:
-  irm https://send.io/install.ps1 | iex"
+  irm https://app.send.io/install.ps1 | iex"
       ;;
     *) die "unsupported operating system: ${uname_s}" ;;
   esac

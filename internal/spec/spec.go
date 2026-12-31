@@ -2,7 +2,7 @@
 // built from: tools.json, generated from the backend MCP tool registry.
 package spec
 
-//go:generate go run ./gen -src ../../../backend/core/internal/transport/mcp/mcp.go -out tools.json
+//go:generate go run ./gen -src ../../../../backend/core/internal/transport/mcp/mcp.go -out tools.json
 
 import (
 	"bytes"
@@ -32,11 +32,13 @@ type Param struct {
 	Enum        []string `json:"enum,omitempty"`
 	Description string   `json:"description,omitempty"`
 	Required    bool     `json:"required,omitempty"`
+	Nullable    bool     `json:"nullable,omitempty"` // null is a value (it clears the field)
 }
 
 // Tool is one API operation.
 type Tool struct {
 	Name        string  `json:"name"`
+	Title       string  `json:"title,omitempty"`
 	Description string  `json:"description"`
 	Method      string  `json:"method"`
 	Path        string  `json:"path"`
@@ -46,6 +48,10 @@ type Tool struct {
 	// InputSchema is the tool's JSON schema exactly as the hosted MCP server
 	// lists it (sendio mcp serve exposes the same one).
 	InputSchema json.RawMessage `json:"input_schema,omitempty"`
+	// Annotations are the MCP behaviour hints (readOnlyHint,
+	// destructiveHint, idempotentHint, openWorldHint, title) the hosted
+	// server lists; sendio mcp serve offers the same.
+	Annotations json.RawMessage `json:"annotations,omitempty"`
 }
 
 // PathParams returns the {name} placeholders of the tool path, in order.
@@ -131,12 +137,15 @@ func Generate(mcpGo string) ([]byte, error) {
 import (
 	"encoding/json"
 	"os"
+	"strings"
 )
 
 type M = map[string]any
 
 type Tool struct {
 	Name        string ` + "`json:\"name\"`" + `
+	Title       string ` + "`json:\"title\"`" + `
+	Annotations M      ` + "`json:\"annotations\"`" + `
 	Description string ` + "`json:\"description\"`" + `
 	InputSchema M      ` + "`json:\"inputSchema\"`" + `
 	Method      string ` + "`json:\"method\"`" + `
@@ -176,6 +185,8 @@ func main() { _ = json.NewEncoder(os.Stdout).Encode(` + fn.Name.Name + `()) }
 func Normalize(raw []byte) ([]byte, error) {
 	var in []struct {
 		Name        string         `json:"name"`
+		Title       string         `json:"title"`
+		Annotations map[string]any `json:"annotations"`
 		Description string         `json:"description"`
 		InputSchema map[string]any `json:"inputSchema"`
 		Method      string         `json:"method"`
@@ -204,8 +215,13 @@ func Normalize(raw []byte) ([]byte, error) {
 		for _, k := range names {
 			pm, _ := props[k].(map[string]any)
 			p := Param{Name: k, Required: req[k]}
-			p.Type, _ = pm["type"].(string)
+			p.Type = schemaType(pm["type"])
 			p.Description, _ = pm["description"].(string)
+			if ts, ok := pm["type"].([]any); ok {
+				for _, x := range ts {
+					p.Nullable = p.Nullable || x == "null"
+				}
+			}
 			if items, ok := pm["items"].(map[string]any); ok {
 				p.Items, _ = items["type"].(string)
 			}
@@ -220,11 +236,33 @@ func Normalize(raw []byte) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, Tool{Name: t.Name, Description: t.Description, Method: t.Method, Path: t.Path, Family: t.Family, Upload: t.Upload, Params: params, InputSchema: schema})
+		var ann json.RawMessage
+		if t.Annotations != nil {
+			if ann, err = json.Marshal(t.Annotations); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, Tool{Name: t.Name, Title: t.Title, Description: t.Description, Method: t.Method, Path: t.Path, Family: t.Family, Upload: t.Upload, Params: params, InputSchema: schema, Annotations: ann})
 	}
 	b, err := json.MarshalIndent(out, "", "  ")
 	if err != nil {
 		return nil, err
 	}
 	return append(b, '\n'), nil
+}
+
+// schemaType is a property's JSON type; for a list such as ["string",
+// "null"], the first that is not null.
+func schemaType(v any) string {
+	switch t := v.(type) {
+	case string:
+		return t
+	case []any:
+		for _, x := range t {
+			if s, _ := x.(string); s != "" && s != "null" {
+				return s
+			}
+		}
+	}
+	return ""
 }

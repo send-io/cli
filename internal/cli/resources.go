@@ -10,8 +10,10 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"send.io/cli/internal/api"
 	"send.io/cli/internal/out"
@@ -79,6 +81,13 @@ type toolBinding struct {
 	all   bool
 	// mutate adjusts the request after it is built (tool-specific extras).
 	mutate func(req *api.Request, args []string) error
+	// prepare adjusts the parameters before required ones are checked and
+	// the body is built (tool-specific defaults).
+	prepare func(vals map[string]any) error
+	// onError may replace an API error with a clearer one.
+	onError func(ctx context.Context, c *api.Client, args []string, err error) error
+	// human prints the result for people instead of the generic view.
+	human func(w io.Writer, v any)
 }
 
 func argName(p string) string { return "<" + strings.ReplaceAll(p, "_", "-") + ">" }
@@ -100,6 +109,11 @@ func (a *App) toolCommand(rc resCmd, t spec.Tool, verb string) *cobra.Command {
 		},
 	}
 	b := a.bindTool(cmd, rc, t)
+	if len(pp) > 0 && pp[0] == "id" {
+		if list := listToolFor(rc.Path); list != "" {
+			cmd.ValidArgsFunction = a.completeIDs(list)
+		}
+	}
 	if hook, ok := toolHooks[t.Name]; ok {
 		hook(a, b)
 	}
@@ -168,6 +182,19 @@ func (a *App) bindTool(cmd *cobra.Command, rc resCmd, t spec.Tool) *toolBinding 
 			}
 			b.strs[p.Name] = f.String(name, "", usage)
 		}
+		markFlag(cmd, name, p.Required, p.Enum)
+	}
+	// SENDIO-1342: accept --var as an alias of --variables, so template
+	// variables are passed the same way as `emails send` (which uses --var).
+	// A normalize func (not a second flag) so --var sets the variables flag
+	// itself, and the body builder's Changed("variables") check sees it.
+	if f.Lookup("variables") != nil {
+		f.SetNormalizeFunc(func(_ *pflag.FlagSet, name string) pflag.NormalizedName {
+			if name == "var" {
+				name = "variables"
+			}
+			return pflag.NormalizedName(name)
+		})
 	}
 	ann := cmd.Annotations
 	if api.IsWrite(t.Method) {
@@ -178,7 +205,8 @@ func (a *App) bindTool(cmd *cobra.Command, rc resCmd, t spec.Tool) *toolBinding 
 		ann[annDestructive] = "true"
 	}
 	if t.Paginated() {
-		f.BoolVar(&b.all, "all", false, "fetch every page (streams NDJSON in JSON mode)")
+		// SENDIO-1289: say what --all changes, so scripts are not surprised.
+		f.BoolVar(&b.all, "all", false, "fetch every page; JSON mode prints one item per line (NDJSON) instead of the {data, has_more} object, and --limit sets the page size, not a total")
 		ann[annPaginated] = "true"
 	}
 	return b
@@ -250,7 +278,9 @@ func (b *toolBinding) request(a *App, args []string) (*api.Request, error) {
 			}
 			vals[p.Name] = anyl
 		case b.objs[p.Name] != nil:
-			if p.Type == "object" {
+			if vs := *b.objs[p.Name]; p.Nullable && len(vs) == 1 && strings.TrimSpace(vs[0]) == "null" {
+				vals[p.Name] = nil // --schema null clears it
+			} else if p.Type == "object" {
 				m, err := a.objectFlag(flag, *b.objs[p.Name])
 				if err != nil {
 					return nil, err
@@ -271,6 +301,24 @@ func (b *toolBinding) request(a *App, args []string) (*api.Request, error) {
 		}
 		vals[p] = args[i+len(pp)]
 	}
+	if b.prepare != nil {
+		if err := b.prepare(vals); err != nil {
+			return nil, err
+		}
+	}
+	// An update with nothing to change answered with the unchanged object
+	// and exit 0, so a script could not tell it did nothing (SENDIO-1259).
+	if t.Method == "PATCH" && len(vals) == len(b.rc.Args) {
+		names := []string{}
+		for _, p := range t.Params {
+			if fl, ok := b.flags[p.Name]; ok {
+				names = append(names, "--"+fl)
+			}
+		}
+		if len(names) > 0 {
+			return nil, api.UsageError("nothing to update: pass at least one of %s (or --data)", strings.Join(names, ", "))
+		}
+	}
 	for _, p := range t.Params {
 		if p.Required && !contains(pp, p.Name) {
 			if _, ok := vals[p.Name]; !ok {
@@ -286,9 +334,12 @@ func (b *toolBinding) request(a *App, args []string) (*api.Request, error) {
 		}
 	}
 	req := &api.Request{Method: t.Method, Path: path}
-	if k, ok := vals["idempotencyKey"]; ok {
-		req.Header = map[string][]string{"Idempotency-Key": {fmt.Sprint(k)}}
-		delete(vals, "idempotencyKey")
+	// idempotency_key (idempotencyKey before SENDIO-1281) is a header.
+	for _, name := range []string{"idempotency_key", "idempotencyKey"} {
+		if k, ok := vals[name]; ok {
+			req.Header = map[string][]string{"Idempotency-Key": {fmt.Sprint(k)}}
+			delete(vals, name)
+		}
 	}
 	// GET and DELETE send their flags as query parameters
 	// (inboxes delete --keep-mailbox: DELETE /inboxes/{id}?keep_mailbox=true).
@@ -369,7 +420,11 @@ func (a *App) runTool(ctx context.Context, b *toolBinding, args []string) error 
 		return err
 	}
 	if isDestructive(b.rc, b.t) {
-		if err := a.Confirm(fmt.Sprintf("%s %s?", b.cmd.CommandPath(), strings.Join(args, " "))); err != nil {
+		line := strings.TrimSpace(b.cmd.CommandPath() + " " + strings.Join(args, " "))
+		if err := a.Confirm(line + "?"); err != nil {
+			if e := api.AsError(err); e.Code == "confirmation_required" {
+				e.Hint = "To confirm, run `" + line + " --yes`."
+			}
 			return err
 		}
 	}
@@ -382,6 +437,9 @@ func (a *App) runTool(ctx context.Context, b *toolBinding, args []string) error 
 	}
 	resp, err := c.Do(ctx, req)
 	if err != nil {
+		if b.onError != nil {
+			return b.onError(ctx, c, args, err)
+		}
 		return err
 	}
 	v, err := resp.Value()
@@ -499,6 +557,10 @@ func (a *App) renderHuman(w io.Writer, b *toolBinding, v any) {
 	p := a.P()
 	var cols []string
 	if b != nil {
+		if b.human != nil {
+			b.human(w, v)
+			return
+		}
 		cols = b.rc.Columns
 	}
 	switch x := v.(type) {
@@ -529,6 +591,7 @@ func (a *App) renderObject(w io.Writer, m map[string]any) {
 	keys := sortedKeys(m)
 	sort.SliceStable(keys, func(i, j int) bool { return keys[i] == "id" && keys[j] != "id" })
 	flat := map[string]any{}
+	var order []string
 	var nested []string
 	for _, k := range keys {
 		if l, ok := m[k].([]any); ok && len(l) > 0 {
@@ -541,9 +604,19 @@ func (a *App) renderObject(w io.Writer, m map[string]any) {
 		if s, ok := v.(string); ok && len([]rune(s)) > 300 {
 			v = string([]rune(s)[:300]) + "… (truncated; use --json for the full value)"
 		}
+		// A nested object is shown as key.field lines, not a JSON blob
+		// (billing balance daily_limit, SENDIO-1283).
+		if sub, ok := v.(map[string]any); ok && len(sub) > 0 && len(sub) <= 12 {
+			for _, sk := range sortedKeys(sub) {
+				flat[k+"."+sk] = sub[sk]
+				order = append(order, k+"."+sk)
+			}
+			continue
+		}
 		flat[k] = v
+		order = append(order, k)
 	}
-	p.KV(w, flat, keys)
+	p.KV(w, flat, order)
 	for _, k := range nested {
 		fmt.Fprintln(w)
 		fmt.Fprintln(w, p.S().Bold.Render(k))
@@ -551,8 +624,178 @@ func (a *App) renderObject(w io.Writer, m map[string]any) {
 	}
 }
 
+// templateVersionNotFound tells a missing template from a missing version:
+// the API answers both with the same generic 404 (SENDIO-1259).
+func templateVersionNotFound(a *App, b *toolBinding) {
+	b.onError = func(ctx context.Context, c *api.Client, args []string, err error) error {
+		if !api.IsStatus(err, 404) || len(args) < 2 {
+			return err
+		}
+		e := *api.AsError(err)
+		_, terr := c.Do(ctx, &api.Request{Method: "GET", Path: "/templates/" + url.PathEscape(args[0])})
+		switch {
+		case terr == nil:
+			e.Code, e.Message = "template_version_not_found", fmt.Sprintf("Template version %s not found: template %s has no such version.", args[1], args[0])
+			e.Hint = "List its versions with `sendio templates versions list " + args[0] + "`."
+		case api.IsStatus(terr, 404):
+			e.Code, e.Message = "template_not_found", fmt.Sprintf("Template %s not found.", args[0])
+			e.Hint = "List templates with `sendio templates list`."
+		}
+		return &e
+	}
+}
+
+// broadcastStateLine prints one line after pause, resume or continue
+// instead of the whole broadcast with its HTML (SENDIO-1257).
+func broadcastStateLine(verb string) func(a *App, b *toolBinding) {
+	return func(a *App, b *toolBinding) {
+		b.human = func(w io.Writer, v any) {
+			m, _ := v.(map[string]any)
+			line := fmt.Sprintf("%s broadcast %s (status %s", verb, str(m, "id"), dash(str(m, "status")))
+			if pa := str(m, "paused_at"); pa != "" {
+				line += ", paused at " + pa
+			}
+			a.P().Success("%s). Details: sendio broadcasts get %s", line, str(m, "id"))
+		}
+	}
+}
+
+// money formats cents in a currency ("12.50 USD").
+func money(cents any, currency string) string {
+	n, ok := cents.(float64)
+	if !ok {
+		if i, isInt := num(cents); isInt {
+			n, ok = float64(i), true
+		}
+	}
+	if !ok {
+		return "-"
+	}
+	return fmt.Sprintf("%.2f %s", n/100, strings.ToUpper(currency))
+}
+
 // toolHooks add tool-specific flags and request tweaks to generated commands.
 var toolHooks = map[string]func(a *App, b *toolBinding){
+	"pause-broadcast":    broadcastStateLine("Paused"),
+	"resume-broadcast":   broadcastStateLine("Resumed"),
+	"continue-broadcast": broadcastStateLine("Continued"),
+	// billing pricing: what people run it for, the cost of each service and
+	// the monthly plans (SENDIO-1283). Credit packs are listed only while
+	// the operator has them on sale and checkout is open.
+	"get-pricing": func(a *App, b *toolBinding) {
+		b.human = func(w io.Writer, v any) {
+			m, _ := v.(map[string]any)
+			p := a.P()
+			if svcs, ok := m["services"].([]any); ok && len(svcs) > 0 {
+				rows := [][]string{}
+				for _, x := range svcs {
+					sv, _ := x.(map[string]any)
+					rows = append(rows, []string{str(sv, "name"), out.Cell(sv["credits_per_unit"], 0), str(sv, "unit")})
+				}
+				fmt.Fprintln(w, p.S().Bold.Render("Services"))
+				p.Table(w, []string{"service", "credits", "per"}, rows)
+			}
+			monthly, _ := m["monthly"].(map[string]any)
+			catalog, _ := monthly["catalog"].(map[string]any)
+			if plans, ok := catalog["plans"].([]any); ok {
+				rows := [][]string{}
+				for _, x := range plans {
+					pl, _ := x.(map[string]any)
+					if pl["active"] != true || pl["contact_sales"] == true {
+						continue
+					}
+					rows = append(rows, []string{str(pl, "name"), out.Cell(pl["credits"], 0), money(pl["price_cents"], str(catalog, "currency"))})
+				}
+				if len(rows) > 0 {
+					fmt.Fprintln(w)
+					fmt.Fprintln(w, p.S().Bold.Render("Monthly plans"))
+					p.Table(w, []string{"plan", "credits each month", "price per month"}, rows)
+				}
+			}
+			if packs, ok := m["packs"].([]any); ok && len(packs) > 0 && m["checkout_available"] != false {
+				rows := [][]string{}
+				for _, x := range packs {
+					pk, _ := x.(map[string]any)
+					cur := str(pk, "currency")
+					if cur == "" {
+						cur = str(m, "currency")
+					}
+					rows = append(rows, []string{str(pk, "id"), str(pk, "name"), out.Cell(pk["credits"], 0), money(pk["price_cents"], cur), money(pk["price_per_1000_cents"], cur)})
+				}
+				fmt.Fprintln(w)
+				fmt.Fprintln(w, p.S().Bold.Render("Credit packs"))
+				p.Table(w, []string{"id", "name", "credits", "price", "per 1,000 credits"}, rows)
+			}
+			if m["tax_added_at_checkout"] == true {
+				fmt.Fprintln(w, p.S().Dim.Render("Prices are before tax; tax is added at checkout."))
+			}
+		}
+	},
+	// templates use: without --sender, say up front what else a template
+	// needs, not one refusal at a time.
+	"create-automation-from-template": func(a *App, b *toolBinding) {
+		b.prepare = func(vals map[string]any) error {
+			if _, ok := vals["sender"]; ok {
+				return nil
+			}
+			e := api.UsageError("missing required flag --sender")
+			e.Hint = fmt.Sprintf("Pass --sender from=you@your-domain.com. `sendio automations templates get %v` shows what else it needs: "+
+				"--topic-id for a marketing template, and --params <ref>=https://... for each url param (they have no default).", vals["slug"])
+			return e
+		}
+	},
+	// A mailbox on a domain that is not verified yet: say how to verify it.
+	"create-mailbox": func(a *App, b *toolBinding) {
+		b.onError = func(ctx context.Context, c *api.Client, args []string, err error) error {
+			e := api.AsError(err)
+			if e.Status == 422 && strings.Contains(e.Message, "not verified") {
+				id := "<domain-id>"
+				if v := b.strs["domain_id"]; v != nil && *v != "" {
+					id = *v
+				}
+				e.Hint = "Verify the domain first with `sendio domains verify " + id + " --watch`, then create the mailbox again."
+			}
+			return err
+		}
+	},
+	"get-template-version":      templateVersionNotFound,
+	"update-template-version":   templateVersionNotFound,
+	"remove-template-version":   templateVersionNotFound,
+	"activate-template-version": templateVersionNotFound,
+	// contacts imports create: without --column-map, match the CSV's header
+	// names as `contacts import` does (the API needs column_map.email and
+	// refused the import with no hint in the help). SENDIO-1268.
+	"create-contact-import": func(a *App, b *toolBinding) {
+		f := b.cmd.Flags()
+		if fl := f.Lookup("column-map"); fl != nil {
+			fl.Usage = strings.Replace(fl.Usage, " (key=value", ". Default with --csv: matched by the header row's names (email, first_name, last_name, unsubscribed); without a header pass it, e.g. --column-map email:=0 (key=value", 1)
+		}
+		b.prepare = func(vals map[string]any) error {
+			if _, set := vals["column_map"]; set {
+				return nil
+			}
+			csvText, ok := vals["csv"].(string)
+			if !ok || csvText == "" {
+				return nil // file_url or a staged upload: the API decides
+			}
+			if hh, set := vals["has_header"].(bool); set && !hh {
+				return &api.Error{Exit: api.ExitUsage, Code: "usage_error", Message: "Without a header row, --column-map is required.",
+					Hint: "Map columns by zero-based position, for example --column-map email:=0 --column-map first_name:=1."}
+			}
+			delim, _ := vals["delimiter"].(string)
+			if delim == "tab" {
+				delim = "\t"
+			}
+			create, _ := vals["create_missing_properties"].(bool)
+			cm := headerColumnMap(csvHeader([]byte(csvText), delim), nil, create)
+			if cm["email"] == nil {
+				return &api.Error{Exit: api.ExitUsage, Code: "usage_error", Message: "No column holds the email address.",
+					Hint: "Name a header column email, or pass --column-map email=<column name>."}
+			}
+			vals["column_map"] = cm
+			return nil
+		}
+	},
 	// broadcasts send --test-to: send a test to addresses instead.
 	"send-broadcast": func(a *App, b *toolBinding) {
 		testTo := b.cmd.Flags().StringSlice("test-to", nil, "send a test of the broadcast to these addresses instead of sending it (repeatable or comma-separated)")
@@ -570,4 +813,72 @@ var toolHooks = map[string]func(a *App, b *toolBinding){
 			return nil
 		}
 	},
+}
+
+// listToolFor finds the list tool of a command's group ("domains get" →
+// list-domains via "domains list"), for completing ids.
+func listToolFor(path string) string {
+	parts := strings.Fields(path)
+	if len(parts) < 2 {
+		return ""
+	}
+	want := strings.Join(append(append([]string{}, parts[:len(parts)-1]...), "list"), " ")
+	for _, rc := range resourceTable {
+		if rc.Path == want && !rc.Hand {
+			if t, ok := spec.Lookup(rc.Tool); ok && t.Method == "GET" && len(t.PathParams()) == 0 {
+				return rc.Tool
+			}
+		}
+	}
+	return ""
+}
+
+// completeIDs offers the ids of the first page of a list as completions of
+// the first argument (with the name as the description), for example after
+// "sendio domains get". SENDIO-1271.
+func (a *App) completeIDs(listTool string) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+	return func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+		if len(args) > 0 {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		t, ok := spec.Lookup(listTool)
+		if !ok {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		c, err := a.Client(true)
+		if err != nil {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		c.Timeout, c.Progress = 5*time.Second, nil
+		ctx := cmd.Context()
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		resp, err := c.Do(ctx, &api.Request{Method: "GET", Path: t.Path, Query: url.Values{"limit": {"100"}}})
+		if err != nil {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		var page struct {
+			Data []map[string]any `json:"data"`
+		}
+		_ = resp.Decode(&page)
+		var outl []string
+		for _, m := range page.Data {
+			id := str(m, "id")
+			if id == "" || !strings.HasPrefix(id, toComplete) {
+				continue
+			}
+			label := ""
+			for _, k := range []string{"name", "address", "email", "endpoint", "subject"} {
+				if label = str(m, k); label != "" {
+					break
+				}
+			}
+			if label != "" {
+				id += "\t" + label
+			}
+			outl = append(outl, id)
+		}
+		return outl, cobra.ShellCompDirectiveNoFileComp
+	}
 }

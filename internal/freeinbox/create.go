@@ -17,7 +17,7 @@ type TakenError struct {
 }
 
 func (e *TakenError) Error() string {
-	msg := fmt.Sprintf("%s is not available (%s)", e.Address, e.Reason)
+	msg := fmt.Sprintf("%s is not available: %s", e.Address, ReasonText(e.Reason))
 	if len(e.Suggestions) > 0 {
 		msg += "; available: " + strings.Join(e.Suggestions, ", ")
 	}
@@ -53,12 +53,12 @@ func Create(ctx context.Context, c *Client, st *Store, opt CreateOptions) (*Crea
 		if err := CheckOrg(org); err != nil {
 			return nil, err
 		}
-		chk, err := c.Check(ctx, name, org)
+		chk, err := CheckAvailable(ctx, c, st, name, org)
 		if err != nil {
 			return nil, err
 		}
 		address, hold = chk.Address, chk.HoldToken
-		if !chk.Available && !(chk.Reason == "org_owned" && orgOwner(st, chk.Address) != nil) {
+		if !chk.Available {
 			return nil, &TakenError{Address: chk.Address, Reason: chk.Reason, Suggestions: chk.Suggestions}
 		}
 	} else if _, _, _, ok := SplitAddress(address); !ok {
@@ -109,6 +109,7 @@ func Create(ctx context.Context, c *Client, st *Store, opt CreateOptions) (*Crea
 	if created.Address == "" {
 		created.Address = address
 	}
+	st.DropHold(address)
 	if created.CreatedAt == "" {
 		created.CreatedAt = NowRFC3339()
 	}
@@ -117,6 +118,53 @@ func Create(ctx context.Context, c *Client, st *Store, opt CreateOptions) (*Crea
 		return nil, fmt.Errorf("the inbox was created but its key could not be saved: %v; recovery phrase: %s", err, RecoveryPhrase(keys.Seed))
 	}
 	return &CreateResult{Created: *created, RecoveryPhrase: RecoveryPhrase(keys.Seed), KeyPath: st.KeyPath(created.Address)}, nil
+}
+
+// CheckAvailable asks the relay whether name@org can be created from this
+// machine, the way Create will see it:
+//
+//   - A check holds an available address for 10 minutes and returns the
+//     hold token; any later check of the same address, this machine's
+//     included, then reads "taken". `inbox check` followed by `inbox create`
+//     therefore always failed (SENDIO-1091). The token is now saved, and an
+//     address this machine holds is reported available with that token.
+//   - "org_owned" for an org label whose owner key is on this machine is
+//     available here (Create signs for the org).
+func CheckAvailable(ctx context.Context, c *Client, st *Store, name, org string) (*CheckResult, error) {
+	chk, err := c.Check(ctx, name, org)
+	if err != nil {
+		return chk, err
+	}
+	switch {
+	case chk.Available:
+		if st != nil {
+			_ = st.SaveHold(chk.Address, chk.HoldToken)
+		}
+	case chk.Reason == "taken" && st != nil && st.Hold(chk.Address) != "" && !st.Has(chk.Address):
+		chk.Available, chk.Reason, chk.HoldToken = true, "", st.Hold(chk.Address)
+	case chk.Reason == "org_owned" && st != nil && orgOwner(st, chk.Address) != nil:
+		chk.Available, chk.Reason = true, ""
+	}
+	return chk, nil
+}
+
+// ReasonText says in plain words why an address cannot be created.
+func ReasonText(reason string) string {
+	switch reason {
+	case "taken":
+		return "someone already has it"
+	case "org_owned":
+		return "the org label belongs to another owner; inboxes in it can only be created from the machine that created its first inbox"
+	case "reserved":
+		return "this name is reserved"
+	case "blocked":
+		return "this org label is not allowed"
+	case "invalid":
+		return "the name or org label is not valid"
+	case "":
+		return "not available"
+	}
+	return reason
 }
 
 // OwnsOrg reports whether a local inbox holds the org owner key for

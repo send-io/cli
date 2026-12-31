@@ -115,6 +115,9 @@ func (a *App) dialWS(ctx context.Context, c *api.Client, path string, q url.Valu
 		h := http.Header{}
 		h.Set("User-Agent", c.UserAgent)
 		if c.Auth != nil {
+			if err := c.CheckAuthTarget(c.URL(path, q)); err != nil {
+				return nil, err
+			}
 			tok, err := c.Auth.Token(ctx)
 			if err != nil {
 				return nil, err

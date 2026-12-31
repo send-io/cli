@@ -13,8 +13,19 @@ import (
 	"time"
 )
 
-// DefaultRelay is the production relay.
-const DefaultRelay = "https://relay.sendioinbox.com"
+// DefaultRelay is the production relay (connect links open production too).
+// The dev relay is SENDIO_FREE_RELAY or --relay only.
+const DefaultRelay = "https://relay.sendiomail.com"
+
+// EarlierRelay is the relay of an address on sendioinbox.com, the pool of the
+// CLI's earlier default relay: those inboxes live only there. "" for any other
+// address. For recover, which has no key.json to read the relay from.
+func EarlierRelay(address string) string {
+	if strings.HasSuffix(strings.ToLower(strings.TrimSpace(address)), ".sendioinbox.com") {
+		return "https://relay.sendioinbox.com"
+	}
+	return ""
+}
 
 // KeyFile is key.json.
 type KeyFile struct {
@@ -287,3 +298,57 @@ func (s *Store) EMLPath(address string, seq uint64) string {
 
 // NowRFC3339 is the creation time format used in key.json.
 func NowRFC3339() string { return time.Now().UTC().Format(time.RFC3339) }
+
+// holdsFile keeps the hold tokens `inbox check` was given, so the create
+// that follows can use the hold instead of being refused by it.
+const holdsFile = "holds.json"
+
+// holdLife is how long a saved hold token is used: a little under the
+// relay's 10 minute hold, so an expired hold is never relied on.
+const holdLife = 9 * time.Minute
+
+type savedHold struct {
+	Token     string    `json:"token"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+func (s *Store) loadHolds(now time.Time) map[string]savedHold {
+	m := map[string]savedHold{}
+	if b, err := os.ReadFile(filepath.Join(s.Root, holdsFile)); err == nil {
+		_ = json.Unmarshal(b, &m)
+	}
+	for k, h := range m {
+		if !now.Before(h.ExpiresAt) || h.Token == "" {
+			delete(m, k)
+		}
+	}
+	return m
+}
+
+// SaveHold remembers the hold token a check placed on address.
+func (s *Store) SaveHold(address, token string) error {
+	if token == "" {
+		return nil
+	}
+	now := time.Now()
+	m := s.loadHolds(now)
+	m[strings.ToLower(strings.TrimSpace(address))] = savedHold{Token: token, ExpiresAt: now.Add(holdLife)}
+	return writeJSON(filepath.Join(s.Root, holdsFile), m)
+}
+
+// Hold returns the unexpired hold token saved for address ("" if none).
+func (s *Store) Hold(address string) string {
+	return s.loadHolds(time.Now())[strings.ToLower(strings.TrimSpace(address))].Token
+}
+
+// DropHold forgets the hold token for address (used once the inbox exists).
+func (s *Store) DropHold(address string) {
+	now := time.Now()
+	m := s.loadHolds(now)
+	key := strings.ToLower(strings.TrimSpace(address))
+	if _, ok := m[key]; !ok {
+		return
+	}
+	delete(m, key)
+	_ = writeJSON(filepath.Join(s.Root, holdsFile), m)
+}

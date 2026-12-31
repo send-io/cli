@@ -72,6 +72,12 @@ func TestFlagToRequest(t *testing.T) {
 			"POST", "/domains", "", `{"name":"example.com","open_tracking":true,"region":"eu-west-1"}`, ""},
 		{"false bool is sent when set", []string{"domains", "update", "d1", "--click-tracking=false"},
 			"PATCH", "/domains/d1", "", `{"click_tracking":false}`, ""},
+		{"automations stop cancels runs", []string{"automations", "stop", "a1", "--cancel-running", "--yes"},
+			"POST", "/automations/a1/stop", "", `{"cancel_running":true}`, ""},
+		{"events update clears the schema", []string{"events", "update", "e1", "--schema", "null"},
+			"PATCH", "/events/e1", "", `{"schema":null}`, ""},
+		{"events update sets the schema", []string{"events", "update", "e1", "--schema", "plan=string"},
+			"PATCH", "/events/e1", "", `{"schema":{"plan":"string"}}`, ""},
 		{"domains create receiving", []string{"domains", "create", "--name", "inbound.example.com", "--receiving"},
 			"POST", "/domains", "", `{"name":"inbound.example.com","receiving":true}`, ""},
 		{"domains add receiving", []string{"domains", "add", "inbound.example.com", "--receiving"},
@@ -81,6 +87,9 @@ func TestFlagToRequest(t *testing.T) {
 		{"contacts create objects", []string{"contacts", "create", "--email", "ada@example.com", "--first-name", "Ada",
 			"--properties", "plan=pro", "--properties", "seats:=3", "--segments", `{"id":"s1"}`, "--segments", `[{"id":"s2","status":"pending"}]`},
 			"POST", "/contacts", "", `{"email":"ada@example.com","first_name":"Ada","properties":{"plan":"pro","seats":3},"segments":[{"id":"s1"},{"id":"s2","status":"pending"}]}`, ""},
+		{"contacts create topics as the README shows", []string{"contacts", "create", "--email", "ada@example.com",
+			"--segments", `{"id":"s1"}`, "--topics", `[{"id":"t1","subscription":"opt_in"}]`},
+			"POST", "/contacts", "", `{"email":"ada@example.com","segments":[{"id":"s1"}],"topics":[{"id":"t1","subscription":"opt_in"}]}`, ""},
 		{"contacts list query", []string{"contacts", "list", "--limit", "5", "--status", "subscribed", "--search", "ada"},
 			"GET", "/contacts", "limit=5&search=ada&status=subscribed", "", ""},
 		{"path params", []string{"contacts", "segments", "add", "ada@example.com", "seg_1"},
@@ -95,14 +104,12 @@ func TestFlagToRequest(t *testing.T) {
 			"PATCH", "/templates/welcome", "", `{"name":"W","html":"<p>x</p>","subject":"New"}`, `{"name":"W","html":"<p>x</p>","subject":"Old"}`},
 		{"inbox threads renamed flag", []string{"inboxes", "threads", "list", "in_1", "--query", "invoice", "--filter", "unread"},
 			"GET", "/inboxes/in_1/threads", "filter=unread&q=invoice", "", ""},
-		{"update-thread top-level path", []string{"inboxes", "threads", "update", "th_1", "--read", "--add-labels", "a,b"},
-			"PATCH", "/inbox/threads/th_1", "", `{"add_labels":["a","b"],"read":true}`, ""},
+		{"update-thread under its inbox (SENDIO-1079)", []string{"inboxes", "threads", "update", "in_1", "th_1", "--read", "--add-labels", "a,b"},
+			"PATCH", "/inboxes/in_1/threads/th_1", "", `{"add_labels":["a","b"],"read":true}`, ""},
 		{"delete with yes", []string{"domains", "delete", "d1", "--yes"}, "DELETE", "/domains/d1", "", "", ""},
 		{"mailboxes list", []string{"mailboxes", "list"}, "GET", "/mailboxes", "", "", ""},
 		{"mailboxes create", []string{"mailboxes", "create", "--address", "hello@acme.test"},
 			"POST", "/mailboxes", "", `{"address":"hello@acme.test"}`, ""},
-		{"mailboxes warmup off", []string{"mailboxes", "update", "mb_1", "--warmup-enabled=false"},
-			"PATCH", "/mailboxes/mb_1", "", `{"warmup_enabled":false}`, ""},
 		{"mailboxes reset-password", []string{"mailboxes", "reset-password", "mb_1", "--yes"}, "POST", "/mailboxes/mb_1/password", "", `{}`, ""},
 		{"mailboxes delete", []string{"mailboxes", "delete", "mb_1", "--yes"}, "DELETE", "/mailboxes/mb_1", "", "", ""},
 		{"agent off keeps the mailbox", []string{"inboxes", "delete", "in_1", "--keep-mailbox", "--yes"},
@@ -127,6 +134,9 @@ func TestFlagToRequest(t *testing.T) {
 		{"transactional update with expected_updated_at", []string{"transactional", "update", "tx_2hX9Yq1bVv0kq3W4m8sZJt1aB7c", "--subject", "New", "--expected-updated-at", "2026-11-16T09:00:00Z"},
 			"PATCH", "/transactional/tx_2hX9Yq1bVv0kq3W4m8sZJt1aB7c", "", `{"subject":"New","expected_updated_at":"2026-11-16T09:00:00Z"}`, ""},
 		{"transactional test", []string{"transactional", "test", "tx_2hX9Yq1bVv0kq3W4m8sZJt1aB7c", "--to", "me@acme.test", "--variables", "CODE=123456"},
+			"POST", "/transactional/tx_2hX9Yq1bVv0kq3W4m8sZJt1aB7c/test", "", `{"to":["me@acme.test"],"variables":{"CODE":"123456"}}`, ""},
+		// SENDIO-1342: --var is an alias of --variables (matches `emails send`).
+		{"transactional test --var alias", []string{"transactional", "test", "tx_2hX9Yq1bVv0kq3W4m8sZJt1aB7c", "--to", "me@acme.test", "--var", "CODE=123456"},
 			"POST", "/transactional/tx_2hX9Yq1bVv0kq3W4m8sZJt1aB7c/test", "", `{"to":["me@acme.test"],"variables":{"CODE":"123456"}}`, ""},
 		{"transactional stats", []string{"transactional", "stats", "tx_2hX9Yq1bVv0kq3W4m8sZJt1aB7c", "--granularity", "hourly"},
 			"GET", "/transactional/tx_2hX9Yq1bVv0kq3W4m8sZJt1aB7c/stats", "granularity=hourly", "", ""},
@@ -210,7 +220,7 @@ func TestDestructiveNeedsYesInAgentMode(t *testing.T) {
 	if code := h.run("domains", "delete", "d1"); code != 2 {
 		t.Fatalf("exit %d, want 2", code)
 	}
-	if e := h.errJSON(); e["code"] != "confirmation_required" {
+	if e := h.errJSON(); e["code"] != "confirmation_required" || e["hint"] != "To confirm, run `sendio domains delete d1 --yes`." {
 		t.Fatalf("envelope %v", e)
 	}
 	if len(f.requests()) != 0 {
@@ -221,17 +231,72 @@ func TestDestructiveNeedsYesInAgentMode(t *testing.T) {
 	}
 }
 
+// A mailbox on a domain that is not verified yet points at domains verify.
+func TestCreateMailboxUnverifiedDomainHint(t *testing.T) {
+	f := newFake(t)
+	f.json("POST /mailboxes", 422, `{"statusCode":422,"name":"validation_error","message":"a.dev is not verified yet."}`)
+	h := newHarness(t, f.URL)
+	withKey(h)
+	if code := h.run("mailboxes", "create", "--domain-id", "d1", "--local-part", "x"); code != 1 {
+		t.Fatalf("exit %d %s", code, h.errOut())
+	}
+	if e := h.errJSON(); !strings.Contains(fmt.Sprint(e["hint"]), "`sendio domains verify d1 --watch`") {
+		t.Fatalf("envelope %v", e)
+	}
+}
+
+// A string flag followed by another flag has no value: `--fallback-value
+// --json` used to send "--json". --flag=--x and values like -1 still pass.
+func TestFlagSwallowsNextFlag(t *testing.T) {
+	f := newFake(t)
+	f.json("PATCH /contact-properties/p1", 200, `{"object":"contact_property","id":"p1"}`)
+	h := newHarness(t, f.URL)
+	withKey(h)
+	if code := h.run("contact-properties", "update", "p1", "--fallback-value", "--json"); code != 2 || !strings.Contains(h.errOut(), "missing value for --fallback-value") {
+		t.Fatalf("exit %d %s", code, h.errOut())
+	}
+	if len(f.requests()) != 0 {
+		t.Fatal("a request was sent")
+	}
+	for _, args := range [][]string{{"--fallback-value=--json"}, {"--fallback-value", "-1"}, {"--fallback-value", "-- x"}} {
+		if code := h.run(append([]string{"contact-properties", "update", "p1"}, args...)...); code != 0 {
+			t.Fatalf("%v: exit %d %s", args, code, h.errOut())
+		}
+		if got := f.last(t).JSON(t)["fallback_value"]; got != strings.TrimPrefix(args[len(args)-1], "--fallback-value=") {
+			t.Fatalf("%v: sent %v", args, got)
+		}
+	}
+}
+
+// templates use without --sender says what else the template needs.
+func TestTemplateUseMissingSenderHint(t *testing.T) {
+	f := newFake(t)
+	h := newHarness(t, f.URL)
+	withKey(h)
+	if code := h.run("automations", "templates", "use", "abandoned-cart"); code != 2 {
+		t.Fatalf("exit %d %s", code, h.errOut())
+	}
+	if e := h.errJSON(); e["message"] != "missing required flag --sender" || !strings.Contains(fmt.Sprint(e["hint"]), "`sendio automations templates get abandoned-cart`") {
+		t.Fatalf("envelope %v", e)
+	}
+	if len(f.requests()) != 0 {
+		t.Fatal("a request was sent")
+	}
+}
+
 func TestExitCodes(t *testing.T) {
 	f := newFake(t)
 	f.json("GET /domains/missing", 404, `{"statusCode":404,"name":"not_found","message":"Domain not found."}`)
 	f.json("GET /domains/denied", 401, `{"statusCode":401,"name":"invalid_api_key","message":"API key is invalid."}`)
 	f.json("GET /domains/forbidden", 403, `{"statusCode":403,"name":"restricted_api_key","message":"This key can only send."}`)
+	f.json("GET /domains/noperm", 403, `{"statusCode":403,"name":"missing_permission","message":"This API key cannot manage domains."}`)
+	f.json("GET /domains/refused", 403, `{"statusCode":403,"name":"validation_error","message":"The a.dev domain is not verified for sending on your team."}`)
 	f.json("GET /domains/slow", 429, `{"statusCode":429,"name":"rate_limit_exceeded","message":"Too many requests."}`)
 	f.json("GET /domains/boom", 500, `{"statusCode":500,"name":"application_error","message":"Oops."}`)
 	f.json("GET /domains/bad", 422, `{"statusCode":422,"name":"validation_error","message":"Bad."}`)
 	h := newHarness(t, f.URL)
 	withKey(h)
-	for id, want := range map[string]int{"missing": 5, "denied": 3, "forbidden": 3, "slow": 6, "boom": 1, "bad": 1} {
+	for id, want := range map[string]int{"missing": 5, "denied": 3, "forbidden": 3, "noperm": 3, "refused": 9, "slow": 6, "boom": 1, "bad": 1} {
 		code := h.run("domains", "get", id)
 		if code != want {
 			t.Errorf("%s: exit %d, want %d", id, code, want)
@@ -333,7 +398,7 @@ func TestDryRun(t *testing.T) {
 		t.Fatalf("dry-run output %v", m)
 	}
 	hd := m["headers"].(map[string]any)
-	if hd["Idempotency-Key"] != "k1" || strings.Contains(fmt.Sprint(hd["Authorization"]), "123456") {
+	if hd["Idempotency-Key"] != "k1" || hd["Authorization"] != "Bearer mx_…" {
 		t.Fatalf("headers %v", hd)
 	}
 	b, _ := json.Marshal(m["body"])
@@ -585,14 +650,14 @@ func TestContactsImportWait(t *testing.T) {
 	h := newHarness(t, f.URL)
 	withKey(h)
 	os.WriteFile(filepath.Join(h.home, "c.csv"), []byte("email\na@x.dev\nb@x.dev\n"), 0o644)
-	if code := h.run("contacts", "import", "c.csv", "--segment", "s1", "--wait"); code != 0 {
+	if code := h.run("contacts", "import", "c.csv", "--segment", "3f2b9c1e-8d4a-4f6b-9e2a-1c5d7e9f0a1b", "--wait"); code != 0 {
 		t.Fatalf("exit %d: %s", code, h.errOut())
 	}
 	if m := h.outJSON(); m["status"] != "completed" {
 		t.Fatalf("result %v", m)
 	}
 	first := f.requests()[0]
-	if !strings.HasPrefix(first.ContentType, "multipart/form-data") || !strings.Contains(string(first.Body), "a@x.dev") || !strings.Contains(string(first.Body), `[{"id":"s1"}]`) ||
+	if !strings.HasPrefix(first.ContentType, "multipart/form-data") || !strings.Contains(string(first.Body), "a@x.dev") || !strings.Contains(string(first.Body), `[{"id":"3f2b9c1e-8d4a-4f6b-9e2a-1c5d7e9f0a1b"}]`) ||
 		!strings.Contains(string(first.Body), `{"email":"email"}`) {
 		t.Fatalf("upload: %s %s", first.ContentType, first.Body)
 	}
@@ -711,14 +776,14 @@ func TestOpenAndVersion(t *testing.T) {
 	if code := h.run("open", "logs", "--agent", "no"); code != 0 {
 		t.Fatal(h.errOut())
 	}
-	if len(h.opened) != 1 || h.opened[0] != "https://sendio.run/logs" {
+	if len(h.opened) != 1 || h.opened[0] != "https://app.sendio.run/logs" {
 		t.Fatalf("opened %v", h.opened)
 	}
 	h.run("version")
 	if m := h.outJSON(); m["version"] != "dev" {
 		t.Fatalf("version %v", m)
 	}
-	if AppURL("https://api.send.io") != "https://send.io" || AppURL("http://localhost:8080") != "http://localhost:8080" {
+	if AppURL("https://api.send.io") != "https://app.send.io" || AppURL("http://localhost:8080") != "http://localhost:8080" {
 		t.Fatal("AppURL")
 	}
 }

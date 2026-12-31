@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -107,11 +108,13 @@ func (a *App) humanError(e *api.Error) *api.Error {
 	c := *e
 	msg := strings.ToLower(e.Message)
 	switch {
+	case e.Exit == api.ExitSendBlocked:
+		// The hint from the API layer already says what to do.
 	case e.Code == "insufficient_credits" || e.Status == 402:
-		c.Hint = "You are out of credits. Check `sendio billing balance`, then top up at " + AppURL(a.BaseURL()) + "/settings/billing"
+		c.Hint = "You are out of credits. Check `sendio billing balance`, then top up at " + a.appURL() + "/settings/billing"
 	case e.Status == 403 && strings.Contains(msg, "domain") && strings.Contains(msg, "not") && strings.Contains(msg, "verified"):
 		c.Hint = "Send from a verified domain. See `sendio domains list`, then `sendio domains verify <domain>`."
-	case e.Status == 403 && c.Hint == "":
+	case e.Status == 403 && c.Hint == "" && e.Exit != api.ExitRefused:
 		c.Hint = "This key may not be allowed to do that. Check it with `sendio whoami`."
 	case e.Status == 401 || e.Code == "not_authenticated":
 		if c.Hint == "" || strings.HasPrefix(c.Hint, "Run `sendio login`") {
@@ -131,7 +134,11 @@ func (a *App) humanError(e *api.Error) *api.Error {
 			c.Hint = "send.io had a problem with that request. Retry, or run `sendio doctor`."
 		}
 	case e.Exit == api.ExitNetwork && e.Code == "network_error":
-		c.Hint = "Could not reach send.io. Check your connection or --base-url, or run `sendio doctor`."
+		host := a.BaseURL()
+		if u, err := url.Parse(host); err == nil && u.Host != "" {
+			host = u.Host
+		}
+		c.Hint = "Could not reach " + host + ". Check your connection or --base-url, or run `sendio doctor`."
 	}
 	return &c
 }

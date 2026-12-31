@@ -2,7 +2,7 @@
   "name": "@sendio/cli",
   "version": "0.0.0-dev",
   "description": "send.io CLI: send email, manage domains, templates, contacts and more",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "homepage": "https://send.io",
   "repository": {
     "type": "git",

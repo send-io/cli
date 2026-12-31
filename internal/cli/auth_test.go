@@ -348,6 +348,12 @@ func TestLoginAPIKeyAndProfiles(t *testing.T) {
 	if code := h.run("auth", "switch", "nope"); code != 5 {
 		t.Fatalf("switch unknown exit %d", code)
 	}
+	// -p naming no saved profile fails like switch, even with an env key.
+	h.env["SENDIO_API_KEY"] = "mx_key_abcdef"
+	if code := h.run("auth", "status", "-p", "missing-profile", "--json"); code != 5 || h.errJSON()["code"] != "profile_not_found" {
+		t.Fatalf("status unknown profile exit %d %s", code, h.errOut())
+	}
+	delete(h.env, "SENDIO_API_KEY")
 	if code := h.run("auth", "rename", "staging", "stage"); code != 0 {
 		t.Fatal(h.errOut())
 	}
@@ -422,5 +428,32 @@ func TestKeyringFallbackWarns(t *testing.T) {
 	}
 	if readCreds(t, h)["default"].APIKey != "mx_key_abcdef" {
 		t.Fatal("not stored in the file")
+	}
+}
+
+// SENDIO-1274: a short --timeout says "timed out" (exit 7), not that the
+// device code expired; an expired code still says expired.
+func TestLoginDeviceTimeoutIsNotExpiry(t *testing.T) {
+	o := newFakeOAuth(t)
+	o.on("POST /v0/token", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(400)
+		io.WriteString(w, `{"error":"authorization_pending"}`)
+	})
+	h := newHarness(t, o.URL)
+	if code := h.run("login", "--device", "--timeout", "50ms"); code != 7 {
+		t.Fatalf("exit %d: %s", code, h.errOut())
+	}
+	e := h.errJSON()
+	if e["code"] != "login_timeout" || !strings.Contains(e["message"].(string), "can still be approved") {
+		t.Fatalf("error %v", e)
+	}
+	o.on("POST /v0/token", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(400)
+		io.WriteString(w, `{"error":"expired_token"}`)
+	})
+	if code := h.run("login", "--device"); code != 3 || h.errJSON()["code"] != "expired_token" {
+		t.Fatalf("expired: exit %d %s", code, h.errOut())
 	}
 }

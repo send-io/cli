@@ -241,7 +241,7 @@ func TestForwardURL(t *testing.T) {
 
 func TestTrigger(t *testing.T) {
 	f := newFake(t)
-	f.json("GET /v0/cli/trigger/events", 200, `{"object":"list","data":[{"event":"email.bounced","description":"Bounced."},{"event":"email.delivered","description":"Delivered."}]}`)
+	f.json("GET /v0/cli/trigger/events", 200, `{"object":"list","data":[{"event":"email.bounced","description":"Bounced."},{"event":"email.delivered","description":"Delivered."}],"not_testable":["automation.run.started"]}`)
 	f.json("POST /v0/cli/trigger", 200, `{"object":"test_event","id":"evt_1","event":"email.bounced","delivered":{"listeners":1,"webhooks":2},"payload":{"type":"email.bounced"}}`)
 	h := newHarness(t, f.URL)
 	h.env["SENDIO_API_KEY"] = "mx_k"
@@ -254,6 +254,10 @@ func TestTrigger(t *testing.T) {
 	}
 	if code := h.run("trigger", "--list", "--jq", ".data[].event"); code != 0 || h.out() != "email.bounced\nemail.delivered\n" {
 		t.Fatalf("list %d %q", code, h.out())
+	}
+	// SENDIO-1263: --list names the events without a test sample.
+	if code := h.run("trigger", "--list", "--agent", "no"); code != 0 || !strings.Contains(h.out(), "No test sample yet") || !strings.Contains(h.out(), "automation.run.started") {
+		t.Fatalf("human list %d %q", code, h.out())
 	}
 	if code := h.run("trigger"); code != 2 {
 		t.Fatalf("no event: %d", code)
@@ -514,6 +518,16 @@ func TestMCPServe(t *testing.T) {
 		t.Fatalf("404 %+v", res)
 	}
 
+	f.on("GET /emails/em_429", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "2")
+		w.WriteHeader(429)
+		io.WriteString(w, `{"statusCode":429,"name":"rate_limit_exceeded","message":"Too many requests."}`)
+	})
+	res, _ = cs.CallTool(ctx, &mcp.CallToolParams{Name: "get-email", Arguments: map[string]any{"id": "em_429"}})
+	if !res.IsError || !strings.Contains(res.Content[0].(*mcp.TextContent).Text, "Too many requests. Retry after 2s.") {
+		t.Fatalf("429 %+v", res.Content[0])
+	}
+
 	ro := run(true, []string{"domains"})
 	l2, _ := ro.ListTools(ctx, nil)
 	for _, tl := range l2.Tools {
@@ -542,17 +556,6 @@ func TestMCPToolRequestDeleteQuery(t *testing.T) {
 	}
 	if req.Method != "DELETE" || req.Path != "/inboxes/in_1" || req.Query.Encode() != "keep_mailbox=true" || len(req.Raw) != 0 {
 		t.Fatalf("delete-inbox request %+v", req)
-	}
-	tl, _ = spec.Lookup("update-mailbox")
-	req, err = toolRequest(tl, map[string]any{"id": "mb_1", "warmup_enabled": true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if req.Method != "PATCH" || req.Path != "/mailboxes/mb_1" || len(req.Query) != 0 {
-		t.Fatalf("update-mailbox request %+v", req)
-	}
-	if string(req.Raw) != `{"warmup_enabled":true}` {
-		t.Fatalf("update-mailbox body %s", req.Raw)
 	}
 }
 
@@ -617,6 +620,22 @@ func TestMCPServeStdio(t *testing.T) {
 	}
 	if n != reads {
 		t.Fatalf("tools/list over stdio: %d, want %d GET + read-only free inbox tools\n%s", n, reads, stdout.String())
+	}
+}
+
+// Requests piped with an immediate EOF are all answered before exit.
+func TestMCPServeAnswersBeforeEOF(t *testing.T) {
+	f := newFake(t)
+	h := newHarness(t, f.URL)
+	h.env["SENDIO_API_KEY"] = "mx_k"
+	in := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}` + "\n" +
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}` + "\n" +
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}` + "\n"
+	if code := h.runIn(in, "mcp", "serve"); code != 0 {
+		t.Fatalf("code %d %s", code, h.errOut())
+	}
+	if !strings.Contains(h.out(), `"id":1,"result"`) || !strings.Contains(h.out(), `"id":2,"result":{"tools"`) {
+		t.Fatalf("responses missing:\n%s", h.out())
 	}
 }
 

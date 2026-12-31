@@ -33,7 +33,7 @@ import (
 func init() { Register(func(a *App, root *cobra.Command) { a.addListenCommand(root) }) }
 
 // listenFormats are the webhook formats the API renders (Appendix B).
-var listenFormats = []string{"sendio", "resend", "sendgrid", "postmark", "mailgun", "mailchimp", "mailchimp_list", "brevo", "mailjet"}
+var listenFormats = []string{"sendio", "resend", "sendgrid", "postmark", "mailgun", "mailchimp", "mailchimp_list", "brevo", "mailjet", "ses", "mailersend"}
 
 type listenOpts struct {
 	forward    string
@@ -83,8 +83,8 @@ only printed (--print-json for the full bodies).
 
 --format renders the events as another provider's webhooks, so code written
 for them can be tested unchanged: ` + strings.Join(listenFormats, ", ") + `.
-sendio (default, = resend) is signed Svix-style (svix-id, svix-timestamp,
-svix-signature); mailgun, mailchimp (Mandrill: the signature covers the URL,
+sendio (default, = resend) and ses (Amazon SES's event JSON) are signed
+Svix-style (svix-id, svix-timestamp, svix-signature); mailgun, mailchimp (Mandrill: the signature covers the URL,
 set with --endpoint, default the --forward-to URL) and sendgrid (ECDSA; the
 public key is printed) are signed with their own schemes; postmark, mailjet,
 brevo and mailchimp_list do not sign.
@@ -299,6 +299,8 @@ func (l *listener) printReady(fr listenFrame, attempt int) {
 		fmt.Fprintln(w, s.Dim.Render("Signed like Mailgun webhooks; use the secret as your Mailgun webhook signing key."))
 	case "mandrill":
 		fmt.Fprintln(w, s.Dim.Render("Signed like Mandrill webhooks (X-Mandrill-Signature) for "+fr.Endpoint+"; use the secret as the webhook key."))
+	case "mailersend":
+		fmt.Fprintln(w, s.Dim.Render("Signed like MailerSend webhooks (Signature); use the secret as your MailerSend webhook signing secret."))
 	case "sendgrid_ecdsa":
 		fmt.Fprintln(w, s.Dim.Render("Signed like SendGrid's Event Webhook (ECDSA). Verification key:"))
 		fmt.Fprintln(w, s.Bold.Render(fr.PublicKey))

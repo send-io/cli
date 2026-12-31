@@ -10,7 +10,7 @@ import "github.com/spf13/cobra"
 //	sendio logs tail       SSE GET /v0/cli/logs/stream        (contract §4)
 //	sendio events tail     SSE GET /v0/cli/events/stream      (contract §4)
 //	sendio inboxes watch   agent-inbox WebSocket              (contract §5)
-//	sendio inbox …         free anonymous inbox (contracts/free-inbox/PROTOCOL.md)
+//	sendio inbox …         free anonymous inbox (packages/contracts/free-inbox/PROTOCOL.md)
 //	sendio templates dev   local preview server
 //	sendio mcp serve       stdio MCP bridge
 //

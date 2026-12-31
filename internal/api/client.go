@@ -51,6 +51,32 @@ type Client struct {
 	// Progress is called as each request goes out and returns the function
 	// to call when its response is in (the CLI draws a spinner on stderr).
 	Progress func(req *Request) (done func())
+	// Timeout bounds one request (Do: the whole exchange; Stream: until the
+	// response headers arrive, the stream itself may run for ever). Zero is
+	// DefaultTimeout. SENDIO-1272.
+	Timeout time.Duration
+}
+
+// DefaultTimeout bounds a request when Client.Timeout is not set.
+const DefaultTimeout = 60 * time.Second
+
+func (c *Client) timeout() time.Duration {
+	if c.Timeout > 0 {
+		return c.Timeout
+	}
+	return DefaultTimeout
+}
+
+// timeoutError is the error for a request that got no answer in time.
+func (c *Client) timeoutError(req *http.Request) *Error {
+	return &Error{Exit: ExitNetwork, Code: "request_timeout",
+		Message: fmt.Sprintf("No answer from %s within %s.", req.URL.Host, c.timeout()),
+		Hint:    "Retry, or allow longer with --request-timeout (or SENDIO_REQUEST_TIMEOUT), for example --request-timeout 2m."}
+}
+
+func isTimeout(err error) bool {
+	var ne net.Error
+	return errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout())
 }
 
 // Request is one API call.
@@ -116,11 +142,36 @@ func (c *Client) URL(path string, q url.Values) string {
 	return u
 }
 
+// CheckAuthTarget is the one rule for sending credentials: target must be on
+// the configured API host (same scheme and host), and plain http is only
+// allowed to a loopback host. Every place that attaches an Authorization
+// header calls it first.
+func (c *Client) CheckAuthTarget(target string) error {
+	b, err1 := url.Parse(c.BaseURL)
+	t, err2 := url.Parse(target)
+	if err1 != nil || err2 != nil {
+		return UsageError("invalid URL, not sending your API key")
+	}
+	if t.Scheme == "http" {
+		switch t.Hostname() {
+		case "localhost", "127.0.0.1", "::1":
+		default:
+			return &Error{Exit: ExitUsage, Code: "insecure_url", Message: "Refusing to send your API key over plain http to " + t.Host + ".",
+				Hint: "Use an https:// URL (--base-url https://...). Plain http is only allowed for localhost, 127.0.0.1 and ::1."}
+		}
+	}
+	if !strings.EqualFold(t.Scheme, b.Scheme) || !strings.EqualFold(t.Host, b.Host) {
+		return &Error{Exit: ExitUsage, Code: "foreign_host", Message: "Refusing to send your API key to " + t.Host + ": it is only sent to the configured API host, " + b.Host + ".",
+			Hint: "To call another host on purpose, point the CLI at it with --base-url " + t.Scheme + "://" + t.Host + " (and use a key for that host)."}
+	}
+	return nil
+}
+
 func (c *Client) httpClient() *http.Client {
 	if c.HTTP != nil {
 		return c.HTTP
 	}
-	return &http.Client{Timeout: 2 * time.Minute}
+	return &http.Client{}
 }
 
 // IsWrite reports whether a method changes state (and so honours --dry-run).
@@ -160,6 +211,9 @@ func (c *Client) build(ctx context.Context, req *Request, body []byte) (*http.Re
 		}
 	}
 	if !req.NoAuth && c.Auth != nil && hr.Header.Get("Authorization") == "" {
+		if err := c.CheckAuthTarget(hr.URL.String()); err != nil {
+			return nil, err
+		}
 		tok, err := c.Auth.Token(ctx)
 		if err != nil {
 			return nil, err
@@ -208,15 +262,26 @@ func (c *Client) Do(ctx context.Context, req *Request) (*Response, error) {
 		if c.Progress != nil {
 			done = c.Progress(req)
 		}
-		resp, err := c.httpClient().Do(hr)
+		// The whole exchange, body included, is bounded: a server that never
+		// answers used to hang scripts for ever (SENDIO-1272).
+		tctx, cancel := context.WithTimeout(ctx, c.timeout())
+		resp, err := c.httpClient().Do(hr.WithContext(tctx))
 		if err != nil {
+			cancel()
 			done()
+			if ctx.Err() == nil && isTimeout(err) {
+				return nil, c.timeoutError(hr)
+			}
 			return nil, NetworkError(err)
 		}
 		data, rerr := io.ReadAll(resp.Body)
 		resp.Body.Close()
+		cancel()
 		done()
 		if rerr != nil {
+			if ctx.Err() == nil && isTimeout(rerr) {
+				return nil, c.timeoutError(hr)
+			}
 			return nil, NetworkError(rerr)
 		}
 		if resp.StatusCode == http.StatusUnauthorized && attempt == 0 && c.Auth != nil && !req.NoAuth && req.Header.Get("Authorization") == "" {
@@ -248,10 +313,24 @@ func (c *Client) Stream(ctx context.Context, req *Request) (*http.Response, erro
 		if err != nil {
 			return nil, err
 		}
-		resp, err := (&http.Client{Transport: c.httpClient().Transport}).Do(hr)
+		// Only waiting for the response headers is bounded; the stream
+		// itself stays open as long as the caller reads it.
+		sctx, cancel := context.WithCancel(ctx)
+		timer := time.AfterFunc(c.timeout(), cancel)
+		resp, err := (&http.Client{Transport: c.httpClient().Transport}).Do(hr.WithContext(sctx))
+		if !timer.Stop() && err == nil {
+			// The timer fired as the headers arrived: the stream is canceled.
+			resp.Body.Close()
+			err = context.DeadlineExceeded
+		}
 		if err != nil {
+			cancel()
+			if ctx.Err() == nil && (isTimeout(err) || errors.Is(err, context.Canceled)) {
+				return nil, c.timeoutError(hr)
+			}
 			return nil, NetworkError(err)
 		}
+		resp.Body = cancelOnClose{resp.Body, cancel}
 		if resp.StatusCode == http.StatusUnauthorized && attempt == 0 && c.Auth != nil && !req.NoAuth {
 			resp.Body.Close()
 			if ok, ferr := c.Auth.Refresh(ctx); ferr != nil {
@@ -268,6 +347,18 @@ func (c *Client) Stream(ctx context.Context, req *Request) (*http.Response, erro
 		}
 		return resp, nil
 	}
+}
+
+// cancelOnClose releases a stream's context when its body is closed.
+type cancelOnClose struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (c cancelOnClose) Close() error {
+	err := c.ReadCloser.Close()
+	c.cancel()
+	return err
 }
 
 // NetworkError wraps a transport failure (exit 4).

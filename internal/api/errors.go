@@ -18,7 +18,38 @@ const (
 	ExitNotFound    = 5
 	ExitRateLimited = 6
 	ExitTimeout     = 7
+	// ExitSendBlocked: the sender cannot send right now although the
+	// credential is fine (a paused mailbox, a free mailbox's daily cap, a
+	// suspended workspace). Not 3 (auth: the key is not the problem) and
+	// not 6 (a rate limit passes in seconds, these do not). SENDIO-1098,
+	// SENDIO-1254.
+	ExitSendBlocked = 8
+	// ExitRefused: the API refused the request (HTTP 403) for a reason that
+	// is not the credential, such as sending from a domain that is not
+	// verified yet. Not 3, which scripts read as "sign in again".
+	ExitRefused = 9
 )
+
+// keyRefusals are the 403 error names that blame the credential itself
+// (no name at all, "forbidden", counts too): they stay exit 3. Any other
+// 403 is exit 9.
+var keyRefusals = map[string]bool{
+	"forbidden": true, "missing_permission": true, "invalid_permission": true, "restricted_api_key": true,
+	"invalid_api_key": true, "missing_api_key": true, "insufficient_scope": true, "invalid_token": true, "access_denied": true,
+}
+
+// sendBlockedCodes are the API error names that mean "this sender cannot
+// send now" (runtime/can_send.go transientRefusal).
+var sendBlockedCodes = map[string]string{
+	"sending_paused":       "This mailbox is paused, not your key. Send from another mailbox or your own domain, or contact support to resume it.",
+	"daily_limit":          "The free mailbox's daily cap (UTC) is used up. Send from your own domain, or wait until 00:00 UTC. `sendio doctor` shows what is left today.",
+	"subaccount_suspended": "Sending is suspended for this workspace. Contact support.",
+	"sending_suspended":    "Sending is suspended for this workspace. Contact support.",
+}
+
+// SendBlocked reports whether an API error name means the sender cannot
+// send now (exit 8).
+func SendBlocked(code string) bool { _, ok := sendBlockedCodes[code]; return ok }
 
 // Error is any failure the CLI reports: an API error response, a network
 // failure, a usage mistake or a timeout. Exit is the process exit code.
@@ -102,6 +133,13 @@ func FromResponse(status int, h http.Header, body []byte) *Error {
 			txt = fmt.Sprintf("HTTP %d %s", status, http.StatusText(status))
 		}
 		e.Message = txt
+	}
+	if hint, ok := sendBlockedCodes[e.Code]; ok {
+		e.Exit, e.Hint = ExitSendBlocked, hint
+		return e
+	}
+	if status == 403 && !keyRefusals[e.Code] {
+		e.Exit = ExitRefused
 	}
 	switch e.Exit {
 	case ExitAuth:

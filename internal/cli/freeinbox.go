@@ -1,6 +1,6 @@
 package cli
 
-// sendio inbox …: send.io's anonymous (free) agent inbox (contracts/free-inbox/PROTOCOL.md).
+// sendio inbox …: send.io's anonymous (free) agent inbox (packages/contracts/free-inbox/PROTOCOL.md).
 // No sign-in: an inbox is a key pair made on this machine, mail is sealed to
 // it on arrival and fetched over a connection this CLI opens. Keys and mail
 // live in ~/.sendio/free (SENDIO_HOME), shared with the Node SDK and the
@@ -90,7 +90,7 @@ func freeErr(err error) error {
 		}
 		return e
 	case errors.As(err, &te):
-		e := &api.Error{Exit: api.ExitAPI, Code: te.Reason, Message: fmt.Sprintf("%s is not available (%s).", te.Address, te.Reason)}
+		e := &api.Error{Exit: api.ExitAPI, Code: te.Reason, Message: fmt.Sprintf("%s is not available: %s.", te.Address, freeinbox.ReasonText(te.Reason))}
 		if len(te.Suggestions) > 0 {
 			e.Hint = "Available: " + strings.Join(te.Suggestions, ", ") + ". Create one with `sendio inbox create --address " + te.Suggestions[0] + "`."
 		}
@@ -177,7 +177,7 @@ func (a *App) addFreeInboxCommands(root *cobra.Command) {
 	g := &cobra.Command{
 		Use:   "inbox",
 		Short: freeGroupShort,
-		Long: `A free, anonymous inbox for agents and scripts: name@org.sendioinbox.com.
+		Long: `A free, anonymous inbox for agents and scripts: name@org.sendiomail.com.
 No account or sign-in. The inbox key is made on this machine and never
 leaves it; mail is sealed to that key on arrival, held up to 72 hours, and
 fetched by this CLI over a connection it opens. Inboxes are receive-only
@@ -203,7 +203,7 @@ For send.io agent inboxes on your own domain, see "sendio inboxes".`,
 	create := &cobra.Command{
 		Use:   "create",
 		Short: "Create a free inbox (prompts for the name and org on a terminal)",
-		Long: `Create a free inbox name@org.sendioinbox.com. On a terminal, missing
+		Long: `Create a free inbox name@org.sendiomail.com. On a terminal, missing
 --name/--org are asked for; a taken address offers up to three available
 alternatives. --address creates an exact address (one of the suggestions).
 
@@ -218,7 +218,7 @@ another machine (sendio inbox recover); send.io cannot recover it.`,
 		},
 	}
 	create.Flags().StringVar(&name, "name", "", "the part before @ (e.g. signup-bot)")
-	create.Flags().StringVar(&org, "org", "", "the org label (e.g. acme for @acme.sendioinbox.com)")
+	create.Flags().StringVar(&org, "org", "", "the org label (e.g. acme for @acme.sendiomail.com)")
 	create.Flags().StringVar(&address, "address", "", "create this exact address (e.g. a suggestion)")
 	g.AddCommand(create)
 
@@ -231,7 +231,7 @@ another machine (sendio inbox recover); send.io cannot recover it.`,
 			if name == "" || org == "" {
 				return api.UsageError("--name and --org are required")
 			}
-			res, err := a.freeClient(a.freeRelay(relay, nil)).Check(cmd.Context(), freeinbox.Normalize(name), freeinbox.Normalize(org))
+			res, err := freeinbox.CheckAvailable(cmd.Context(), a.freeClient(a.freeRelay(relay, nil)), a.freeStore(), freeinbox.Normalize(name), freeinbox.Normalize(org))
 			if err != nil {
 				return freeErr(err)
 			}
@@ -241,7 +241,7 @@ another machine (sendio inbox recover); send.io cannot recover it.`,
 					fmt.Fprintf(w, "%s %s is available\n", s.OK.Render("✓"), s.Bold.Render(res.Address))
 					return
 				}
-				fmt.Fprintf(w, "%s %s is not available (%s)\n", s.Warn.Render("✗"), s.Bold.Render(res.Address), res.Reason)
+				fmt.Fprintf(w, "%s %s is not available: %s\n", s.Warn.Render("✗"), s.Bold.Render(res.Address), freeinbox.ReasonText(res.Reason))
 				for _, sug := range res.Suggestions {
 					fmt.Fprintf(w, "  %s\n", sug)
 				}
@@ -277,7 +277,7 @@ resumes where it left off; Ctrl-C stops (exit 0).
 An address that is not a free inbox here is watched as a send.io agent
 inbox (as sendio inboxes watch, sign-in required).`,
 		Example: `  sendio inbox watch
-  sendio inbox watch signup-bot@acme.sendioinbox.com --json | jq -r .subject`,
+  sendio inbox watch signup-bot@acme.sendiomail.com --json | jq -r .subject`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 1 && !a.freeStore().Has(args[0]) && !isPoolAddress(args[0]) {
@@ -332,7 +332,7 @@ arrived at the relay just before). --since 10m also accepts mail already
 saved here in the last 10 minutes.`,
 		Example: `  code=$(sendio inbox wait --code --timeout 2m)
   sendio inbox wait --from github.com --subject "verify" --json
-  sendio inbox wait signup-bot@acme.sendioinbox.com --code --since 5m`,
+  sendio inbox wait signup-bot@acme.sendiomail.com --code --since 5m`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return a.freeWait(cmd.Context(), args, relay, wt)
@@ -379,7 +379,7 @@ poll stop and say so.
 
 The app origin is ` + freeinbox.DefaultAppURL + ` (SENDIO_APP_URL overrides it).`,
 		Example: `  sendio inbox connect
-  sendio inbox connect signup-bot@acme.sendioinbox.com --open
+  sendio inbox connect signup-bot@acme.sendiomail.com --open
   sendio inbox connect --json | jq -r .link`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -393,10 +393,10 @@ The app origin is ` + freeinbox.DefaultAppURL + ` (SENDIO_APP_URL overrides it).
 	g.AddCommand(&cobra.Command{
 		Use:     "recover <phrase> <address>",
 		Short:   "Restore a free inbox on this machine from its recovery phrase",
-		Example: "  sendio inbox recover aaaq-eaye-auda-… signup-bot@acme.sendioinbox.com",
+		Example: "  sendio inbox recover aaaq-eaye-auda-… signup-bot@acme.sendiomail.com",
 		Args:    exactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			c := a.freeClient(a.freeRelay(relay, nil))
+			c := a.freeClient(a.freeRelay(relay, &freeinbox.Inbox{Relay: freeinbox.EarlierRelay(args[1])}))
 			kf, err := freeinbox.Recover(cmd.Context(), c, a.freeStore(), args[0], args[1])
 			if err != nil {
 				return freeErr(err)
@@ -436,7 +436,9 @@ again. Requires confirmation (--yes in scripts).`,
 	})
 }
 
-// isPoolAddress reports whether address is on a free pool domain.
+// isPoolAddress reports whether address can only be a key-owned free inbox:
+// one on the pool the CLI used before. sendiomail.com is not listed: a
+// workspace's own free mailboxes are on it too, and those are watched signed in.
 func isPoolAddress(address string) bool {
 	_, _, pool, ok := freeinbox.SplitAddress(address)
 	return ok && strings.HasPrefix(pool, "sendioinbox.")
@@ -460,18 +462,18 @@ func (a *App) freeCreate(ctx context.Context, relayFlag, name, org, address stri
 		for {
 			n, o := freeinbox.Normalize(opt.Name), freeinbox.Normalize(opt.Org)
 			sp := p.Spin("Checking "+n+"@"+o, 150*time.Millisecond)
-			chk, err := c.Check(ctx, n, o)
+			chk, err := freeinbox.CheckAvailable(ctx, c, st, n, o)
 			sp.Stop()
 			if err != nil {
 				return freeErr(err)
 			}
 			s := p.ES()
-			if chk.Available || (chk.Reason == "org_owned" && freeinbox.OwnsOrg(st, chk.Address)) {
+			if chk.Available {
 				fmt.Fprintf(a.Stderr, "%s %s is available\n", s.OK.Render("✓"), s.Bold.Render(chk.Address))
 				opt.Address, opt.HoldToken = chk.Address, chk.HoldToken
 				break
 			}
-			fmt.Fprintf(a.Stderr, "%s %s is not available (%s)\n", s.Warn.Render("✗"), s.Bold.Render(chk.Address), chk.Reason)
+			fmt.Fprintf(a.Stderr, "%s %s is not available: %s\n", s.Warn.Render("✗"), s.Bold.Render(chk.Address), freeinbox.ReasonText(chk.Reason))
 			const other = "\x00other"
 			var pick string
 			var opts []huh.Option[string]
@@ -546,7 +548,7 @@ func (a *App) promptNameOrg(name, org *string) error {
 	err := huh.NewForm(huh.NewGroup(
 		huh.NewInput().Title("Name").Description("The part before @, e.g. signup-bot").Value(&n).
 			Validate(func(s string) error { return freeinbox.CheckName(freeinbox.Normalize(s)) }),
-		huh.NewInput().Title("Org").Description("Your org label: name@org.sendioinbox.com").Value(&o).
+		huh.NewInput().Title("Org").Description("Your org label: name@org.sendiomail.com").Value(&o).
 			Validate(func(s string) error { return freeinbox.CheckOrg(freeinbox.Normalize(s)) }),
 	)).WithTheme(a.huhTheme()).WithShowHelp(false).Run()
 	if err != nil {

@@ -33,6 +33,9 @@ const (
 	EventContactUpdated       = "contact.updated"
 	EventContactDeleted       = "contact.deleted"
 	EventContactTopicsUpdated = "contact.topics.updated"
+	// A rule moved the contact into or out of a rule-based segment.
+	EventContactSegmentEntered = "contact.segment_entered"
+	EventContactSegmentLeft    = "contact.segment_left"
 
 	// Domain events
 	EventDomainCreated = "domain.created"

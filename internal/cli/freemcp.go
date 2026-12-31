@@ -29,17 +29,17 @@ type freeTool struct {
 	run               func(a *App, ctx context.Context, args map[string]any) *mcp.CallToolResult
 }
 
-const freeAddressProp = `"address":{"type":"string","description":"The free inbox address (name@org.sendioinbox.com). Optional when there is only one free inbox on this machine."}`
+const freeAddressProp = `"address":{"type":"string","description":"The free inbox address (name@org.sendiomail.com). Optional when there is only one free inbox on this machine."}`
 
 var freeTools = []freeTool{
 	{
 		name: "free_inbox_create",
-		description: "Create a free anonymous email inbox name@org.sendioinbox.com that can receive mail (no send.io account needed). " +
+		description: "Create a free anonymous email inbox name@org.sendiomail.com that can receive mail (no send.io account needed). " +
 			"Returns the address, or available=false with up to 3 available suggestions when the name is taken (call again with address set to one of them). " +
 			"The inbox key is stored on this machine. The result includes a recovery phrase: show it to the user once and tell them to save it; it is the only way to use the inbox on another machine.",
 		schema: `{"type":"object","properties":{` +
 			`"name":{"type":"string","description":"The part before @, 2-32 characters a-z, 0-9, '.' and '-' (e.g. signup-bot)."},` +
-			`"org":{"type":"string","description":"The org label, 2-32 characters a-z, 0-9 and '-' (e.g. acme gives @acme.sendioinbox.com)."},` +
+			`"org":{"type":"string","description":"The org label, 2-32 characters a-z, 0-9 and '-' (e.g. acme gives @acme.sendiomail.com)."},` +
 			`"address":{"type":"string","description":"Create this exact address instead of name and org (e.g. one of the suggestions)."}}}`,
 		run: (*App).toolFreeCreate,
 	},

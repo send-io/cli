@@ -12,7 +12,7 @@ func TestSpecUpToDate(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode")
 	}
-	src := "../../../backend/core/internal/transport/mcp/mcp.go"
+	src := "../../../../backend/core/internal/transport/mcp/mcp.go"
 	if _, err := os.Stat(src); err != nil {
 		t.Skip("backend not checked out next to the CLI")
 	}
@@ -21,7 +21,7 @@ func TestSpecUpToDate(t *testing.T) {
 		t.Fatal(err)
 	}
 	if string(want) != string(toolsJSON) {
-		t.Fatal("internal/spec/tools.json is stale: run `go generate ./...` in cli/")
+		t.Fatal("internal/spec/tools.json is stale: run `go generate ./...` in integrations/cli/")
 	}
 }
 

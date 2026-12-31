@@ -242,10 +242,30 @@ func (f *Flow) Device(ctx context.Context, show func(DeviceCode)) (*Token, error
 	if interval <= 0 {
 		interval = 5 * time.Second
 	}
+	// outer is the caller's context (the command's --timeout, Ctrl-C);
+	// ctx also ends when the device code expires. Which one ended decides
+	// the message: a local timeout is not an expired code (SENDIO-1274).
+	outer := ctx
+	var expires time.Time
 	if dc.ExpiresIn > 0 {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, time.Duration(dc.ExpiresIn)*time.Second)
+		expires = time.Now().Add(time.Duration(dc.ExpiresIn) * time.Second)
+		ctx, cancel = context.WithDeadline(ctx, expires)
 		defer cancel()
+	}
+	stopped := func() error {
+		if outer.Err() == nil {
+			return api.Errorf(api.ExitAuth, "expired_token", "the device code expired before it was approved; run `sendio login --device` again")
+		}
+		if errors.Is(outer.Err(), context.Canceled) {
+			return &api.Error{Exit: 130, Code: "canceled", Message: "Canceled."}
+		}
+		msg := "timed out waiting for approval (--timeout)"
+		if !expires.IsZero() {
+			msg += fmt.Sprintf("; the code %s can still be approved until %s", dc.UserCode, expires.UTC().Format("15:04:05 UTC"))
+		}
+		return &api.Error{Exit: api.ExitTimeout, Code: "login_timeout", Message: msg,
+			Hint: "Run `sendio login --device` again with a longer --timeout (default 10m)."}
 	}
 	sleep := f.Sleep
 	if sleep == nil {
@@ -267,7 +287,10 @@ func (f *Flow) Device(ctx context.Context, show func(DeviceCode)) (*Token, error
 	poll.Set("resource", f.base())
 	for {
 		if err := sleep(ctx, interval); err != nil {
-			return nil, api.Errorf(api.ExitAuth, "expired_token", "the device code expired before it was approved; run `sendio login --device` again")
+			return nil, stopped()
+		}
+		if ctx.Err() != nil {
+			return nil, stopped()
 		}
 		tok, err := postToken(ctx, f.http(), f.base(), poll)
 		if err == nil {

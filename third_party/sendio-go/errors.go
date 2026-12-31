@@ -185,6 +185,8 @@ var (
 	ErrFailedToCreateEventUpdateRequest = errors.New("[ERROR]: Failed to create Events.Update request")
 	ErrFailedToCreateEventRemoveRequest = errors.New("[ERROR]: Failed to create Events.Remove request")
 	ErrFailedToCreateEventSendRequest   = errors.New("[ERROR]: Failed to create Events.Send request")
+	ErrFailedToCreateEventImportRequest = errors.New("[ERROR]: Failed to create Events.Import request")
+	ErrEventImportEmpty                 = errors.New("[ERROR]: Events cannot be empty")
 )
 
 // OAuthGrantsSvc errors

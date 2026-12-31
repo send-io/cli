@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Rule-based segments: `CreateSegmentRequest.Type` (`sendio.SegmentTypeManual`, the default, or `sendio.SegmentTypeRule`), `Rule` (a `*sendio.SegmentRule`: a group `{Type: "and" | "or", Rules}` or one test `{Field, Operator, Value}`) and `RunAutomations`. `UpdateSegmentRequest` takes `Rule` and `RunAutomations`; `Name` may be left empty when `Rule` is set (it is then not sent). Create and update answers carry `Type` and `Sync`.
+- `Segment` reads `Type`, `UpdatedAt`, `Rule`, `Sync` (`Status` building, ready or failed, `SyncedAt`, `NextRunAt`, `Error`), `Contacts` and `Subscribed`.
+- New: `Segments.ListWithFilters` (`Search`, `Type`, pagination), `Segments.Preview` (who a rule matches now and, with `SegmentId`, who would enter and leave; `TrackedSince` and `NoRecord` per event), `Segments.Recount`, and `Segments.UpdateContactStatus` (a contact's status in a segment; unsubscribing a contact a rule-based segment does not hold answers `Member: false`), each with a `...WithContext` variant.
+- `SendEventRequest.OccurredAt` backdates an event by up to 7 days. New `Events.Import` / `ImportWithContext` loads event history (`LastAt`, `FirstAt`, `Count` per contact and event) for segment rules; it starts no automation and lists unknown contacts in `Skipped`.
+- Contact property types: `ContactPropertyTypeString`, `Number`, `Boolean` and `Date`.
+- Webhook event names `EventContactSegmentEntered` and `EventContactSegmentLeft`.
+
 ## 1.2.0 (2026-11-18)
 
 - New `Transactional` resource (`/transactional`): `Create` / `CreateWithOptions` (Idempotency-Key), `List` (`Search`, `TemplateId`, pagination), `Get` (with the published version's `Variables`), `Update` (`ExpectedUpdatedAt` for a 409 on a stale save), `Remove`, `SendTest` and `Stats`, each with a `...WithContext` variant. `TrackOpens` and `TrackClicks` are off by default.

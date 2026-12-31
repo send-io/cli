@@ -24,6 +24,19 @@ type ContactPropertiesSvcImpl struct {
 	client *Client
 }
 
+// ContactPropertyType is the value type of a contact property. The API
+// enforces it on every write: a boolean takes true/false (or "true"/"false"),
+// a date an RFC 3339 time, YYYY-MM-DDTHH:MM:SS or YYYY-MM-DD (stored as UTC
+// RFC 3339).
+type ContactPropertyType = string
+
+const (
+	ContactPropertyTypeString  ContactPropertyType = "string"
+	ContactPropertyTypeNumber  ContactPropertyType = "number"
+	ContactPropertyTypeBoolean ContactPropertyType = "boolean"
+	ContactPropertyTypeDate    ContactPropertyType = "date"
+)
+
 type ContactProperty struct {
 	Id            string `json:"id"`
 	Key           string `json:"key"`

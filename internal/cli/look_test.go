@@ -112,7 +112,7 @@ func TestHumanErrorHints(t *testing.T) {
 		in   api.Error
 		want string
 	}{
-		{api.Error{Status: 402, Code: "insufficient_credits", Message: "x"}, "https://sendio.run/settings/billing"},
+		{api.Error{Status: 402, Code: "insufficient_credits", Message: "x"}, "https://app.sendio.run/settings/billing"},
 		{api.Error{Status: 403, Code: "validation_error", Message: "The a.dev domain is not verified."}, "`sendio domains list`"},
 		{api.Error{Status: 403, Code: "invalid_permission", Message: "nope"}, "`sendio whoami`"},
 		{api.Error{Status: 429, RetryAfter: "3", Message: "slow"}, "retry in 3s"},

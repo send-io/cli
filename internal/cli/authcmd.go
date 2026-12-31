@@ -145,10 +145,17 @@ func (a *App) addAuthCommands(root *cobra.Command) {
 		Short: "Sign in (browser, device code over SSH, or --api-key mx_…)",
 		Long: `Sign in to send.io and save the credential in a profile.
 
-By default a browser opens on send.io (OAuth with PKCE on a 127.0.0.1
-loopback port). Over SSH or without a display the device flow is used: you
-get a code to approve at send.io/oauth/device from any browser. With
---api-key mx_… the key is stored instead.
+By default a browser opens on app.send.io (OAuth with PKCE on a 127.0.0.1
+loopback port). --no-browser prints that sign-in URL instead of opening
+it; open it in a browser on this machine. Over SSH or without a display a
+browser on this machine cannot finish the sign-in, so the device flow is
+used (with or without --no-browser): you get a URL and a code to approve
+from a browser on any device. With --api-key mx_… the key is stored
+instead.
+
+--timeout only limits how long this command waits. A device code stays
+valid for 10 minutes; when --timeout is shorter, the command stops with
+"timed out" (exit 7) and the code can still be approved until it expires.
 
 Credentials go to the OS keyring, or to ~/.config/sendio/credentials.json
 (mode 0600) when no keyring is available or with --insecure-storage.`,
@@ -158,7 +165,7 @@ Credentials go to the OS keyring, or to ~/.config/sendio/credentials.json
 		},
 	}
 	login.Flags().BoolVar(&device, "device", false, "use the device code flow (no local browser needed)")
-	login.Flags().BoolVar(&noBrowser, "no-browser", false, "print the sign-in URL instead of opening a browser")
+	login.Flags().BoolVar(&noBrowser, "no-browser", false, "print the sign-in URL instead of opening a browser (over SSH or without a display: the device code URL and code)")
 	login.Flags().DurationVar(&timeout, "timeout", 10*time.Minute, "how long to wait for the sign-in")
 	root.AddCommand(login)
 
@@ -247,6 +254,11 @@ Credentials go to the OS keyring, or to ~/.config/sendio/credentials.json
 	authCmd.AddCommand(&cobra.Command{
 		Use: "status", Short: "Show which credential is used and check it against the API", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if a.g.profile != "" {
+				if cfg, err := a.Config(); err == nil && cfg.Profiles[a.g.profile] == nil {
+					return api.Errorf(api.ExitNotFound, "profile_not_found", "no profile named %q (see `sendio auth list`)", a.g.profile)
+				}
+			}
 			cred, err := a.credential()
 			if err != nil {
 				return err
@@ -419,7 +431,7 @@ func (a *App) login(ctx context.Context, device, noBrowser bool, timeout time.Du
 		var tok *auth.Token
 		if device || auto {
 			if auto && !device {
-				pr.Info("%s: using the device code flow.", why)
+				pr.Info("%s: using the device code flow. Open the URL below in a browser on any device and enter the code.", why)
 			}
 			tok, err = flow.Device(lctx, func(dc auth.DeviceCode) {
 				if pr.Machine {

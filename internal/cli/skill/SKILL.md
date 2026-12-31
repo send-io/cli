@@ -15,15 +15,20 @@ When stdout is not a terminal or a coding agent is detected (CLAUDECODE,
 CODEX_*, CURSOR_AGENT, GEMINI_CLI, OPENCODE, AI_AGENT), sendio runs in agent
 mode (force it with `--agent yes`):
 
-- Results are JSON on **stdout**. Lists with `--all` stream NDJSON (one item per line).
+- Results are JSON on **stdout**. Lists with `--all` stream NDJSON (one item per line,
+  no `{data, has_more}` object; `--limit` is then the page size).
 - Errors are one JSON line on **stderr**: `{"error":{"code":"…","message":"…","status":404}}`.
 - It never prompts. Destructive commands (delete, cancel, stop, rotate-secret,
   `auth remove`) fail with exit 2 unless you pass `--yes`.
 - `--jq '<expr>'` filters the JSON (strings print raw), e.g. `--jq '.data[].id'`.
 - `--dry-run` on any write prints the exact HTTP request instead of sending it (exit 0).
 
-Exit codes: 0 ok, 1 API error, 2 usage error, 3 auth, 4 network, 5 not found,
-6 rate limited, 7 `--wait`/`--watch` timeout.
+Exit codes: 0 ok, 1 API error (validation errors too: read the error's `code`),
+2 usage error, 3 auth, 4 network or request timeout, 5 not found, 6 rate limited,
+7 `--wait`/`--watch` timeout, 8 the sender cannot send now (mailbox paused or
+its daily cap used: not a key problem), 9 refused for another reason than the
+key (a domain not verified yet: signing in again does not help). `sendio doctor`
+exits 1 when a check fails, for example a paused mailbox.
 
 Discover everything with `sendio commands --json` (full tree with flags,
 the API method/path and the MCP tool behind each command) and
@@ -89,7 +94,9 @@ Resources (all support `list --limit/--after/--all`, `get`, `create`,
 `suppressions`, `inboxes` (+`threads`, `messages`, `drafts`).
 Flags map to API fields (`--first-name` → `first_name`); `--data @body.json`
 sends a raw body and flags override its fields. Object flags take `key=value`
-or JSON; list flags take repeats or commas.
+or JSON; list flags take repeats or commas, except lists of objects (`--segments`,
+`--topics`, `--variables`, `--steps`), which take one JSON object per repeat, a JSON
+array or `@file.json`.
 
 CSV import: `sendio contacts import ./contacts.csv --segment <id> --wait`.
 

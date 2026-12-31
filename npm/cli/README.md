@@ -31,7 +31,7 @@ If you install with `--omit=optional` / `--no-optional`, the binary is not
 installed and `sendio` will tell you so. Set `SENDIO_BINARY_PATH` to point the
 shim at a binary you installed some other way.
 
-Looking for the Node.js SDK? That is the `sendio` package.
+Looking for the Node.js SDK? That is the `@sendio/node` package.
 
 Other ways to install: `curl -fsSL https://app.send.io/install.sh | sh`,
 Homebrew (`brew install --cask send-io/tap/sendio`), Scoop, `.deb`/`.rpm`, or the

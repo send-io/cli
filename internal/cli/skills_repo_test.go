@@ -8,14 +8,14 @@ import (
 	"testing"
 )
 
-// The repository's integrations/agent-skills/ directory is the package `npx skills add`
+// The repository's integrations/agent-skills/skills/ directory is the package `npx skills add`
 // installs from (see integrations/agent-skills/README.md). These tests keep its sendio-cli skill
 // identical to the one this CLI embeds, and every skill's frontmatter valid.
 
 var skillName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 func repoSkillsDir(t *testing.T) string {
-	dir := filepath.Join("..", "..", "..", "integrations", "agent-skills")
+	dir := filepath.Join("..", "..", "..", "agent-skills", "skills")
 	if _, err := os.Stat(dir); err != nil {
 		t.Skip("no integrations/agent-skills/ directory (CLI-only checkout)")
 	}
@@ -97,6 +97,6 @@ func TestRepoSkillMatchesEmbedded(t *testing.T) {
 		t.Fatal(err)
 	}
 	if string(b) != SkillMD() {
-		t.Fatal("integrations/agent-skills/sendio-cli/SKILL.md differs from cli/internal/cli/skill/SKILL.md: copy the CLI's file over it")
+		t.Fatal("integrations/agent-skills/skills/sendio-cli/SKILL.md differs from integrations/cli/internal/cli/skill/SKILL.md: copy the CLI's file over it")
 	}
 }

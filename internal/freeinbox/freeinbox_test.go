@@ -60,9 +60,9 @@ type vectors struct {
 
 func loadVectors(t *testing.T) *vectors {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("..", "..", "..", "contracts", "free-inbox", "testvectors.json"))
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "packages", "contracts", "free-inbox", "testvectors.json"))
 	if os.IsNotExist(err) {
-		t.Skip("no contracts/free-inbox/ directory (CLI-only checkout)")
+		t.Skip("no packages/contracts/free-inbox/ directory (CLI-only checkout)")
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -283,7 +283,7 @@ func TestExtractCode(t *testing.T) {
 func TestRiskyExtMatchesConsole(t *testing.T) {
 	quoted := regexp.MustCompile(`'([a-z0-9-]+)'`)
 	for _, rel := range []string{
-		"../../../frontend/console/src/modules/free-inbox/core.ts",
+		"../../../../frontend/console/src/modules/free-inbox/core.ts",
 		"../../../sdks/node/src/inbox/core.ts",
 	} {
 		src, err := os.ReadFile(rel)

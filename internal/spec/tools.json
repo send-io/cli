@@ -1,7 +1,8 @@
 [
   {
     "name": "send-email",
-    "description": "Send an email: a transactional email by id (transactional_id, with to and variables: the way to send a template), or inline html/text.",
+    "title": "Send email",
+    "description": "Send one email to up to 50 recipients from your own address: a transactional email by id (transactional_id, with to and variables: the way to send a template), or inline html/text. The sender is an address on a verified domain or one of your mailboxes (a free mailbox works without a domain). Use send-batch-emails for many different emails, send-broadcast for a contact list, and send-inbox-message or reply-to-thread to write from an agent inbox.",
     "method": "POST",
     "path": "/emails",
     "family": "Emails",
@@ -10,7 +11,7 @@
         "name": "attachments",
         "type": "array",
         "items": "object",
-        "description": "Attachments, [{filename, content (base64) | path, content_type?}]."
+        "description": "Attachments: each a file given as base64 content or as a public https path."
       },
       {
         "name": "bcc",
@@ -27,7 +28,7 @@
       {
         "name": "from",
         "type": "string",
-        "description": "Sender, \"Name \u003cuser@verified-domain\u003e\" or a bare address. Not with transactional_id (it sets the sender)."
+        "description": "Sender, \"Name \u003cuser@your-domain\u003e\" or a bare address: an address on a verified domain (list-domains) or one of your mailboxes, a free mailbox included (list-mailboxes). Required, except with transactional_id (it sets the sender, so do not pass one)."
       },
       {
         "name": "headers",
@@ -36,21 +37,27 @@
       },
       {
         "name": "html",
-        "type": "string"
+        "type": "string",
+        "description": "HTML body. Give html, text or both (not with transactional_id)."
       },
       {
-        "name": "idempotencyKey",
+        "name": "idempotency_key",
         "type": "string",
         "description": "Idempotency-Key header: a retry with the same key sends once."
       },
       {
-        "name": "replyTo",
+        "name": "metadata",
+        "type": "object",
+        "description": "Your own key-value data stored with the email and sent in its webhooks, {key: value} (at most 10 KB)."
+      },
+      {
+        "name": "reply_to",
         "type": "array",
         "items": "string",
         "description": "Reply-To addresses."
       },
       {
-        "name": "scheduledAt",
+        "name": "scheduled_at",
         "type": "string",
         "description": "ISO 8601 time or relative time (in 30 minutes, in 2 hours, in 3 days) to send later, within 30 days."
       },
@@ -63,7 +70,7 @@
         "name": "tags",
         "type": "array",
         "items": "object",
-        "description": "Tags, [{name, value}]."
+        "description": "Tags, [{name, value}]: letters, digits, _ and -."
       },
       {
         "name": "template",
@@ -72,7 +79,8 @@
       },
       {
         "name": "text",
-        "type": "string"
+        "type": "string",
+        "description": "Plain-text body (default: made from html)."
       },
       {
         "name": "to",
@@ -99,7 +107,7 @@
       {
         "name": "transactional_id",
         "type": "string",
-        "description": "Send a transactional email (tx_...): it sets the sender, subject, reply-to, preview text and content (its template's published version). Do not pass from, subject, replyTo, html, text or template with it."
+        "description": "Send a transactional email (tx_...): it sets the sender, subject, reply-to, preview text and content (its template's published version). Do not pass from, subject, reply_to, html, text or template with it."
       },
       {
         "name": "variables",
@@ -111,8 +119,33 @@
       "additionalProperties": false,
       "properties": {
         "attachments": {
-          "description": "Attachments, [{filename, content (base64) | path, content_type?}].",
+          "description": "Attachments: each a file given as base64 content or as a public https path.",
           "items": {
+            "properties": {
+              "content": {
+                "description": "The file, base64 encoded (or use path).",
+                "type": "string"
+              },
+              "content_id": {
+                "description": "Content-ID, to show the file inline in the HTML with cid:\u003ccontent_id\u003e.",
+                "type": "string"
+              },
+              "content_type": {
+                "description": "MIME type (default: guessed from the file name).",
+                "type": "string"
+              },
+              "filename": {
+                "description": "File name shown to the recipient.",
+                "type": "string"
+              },
+              "path": {
+                "description": "Instead of content: a public https URL send.io downloads.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "filename"
+            ],
             "type": "object"
           },
           "type": "array"
@@ -132,28 +165,39 @@
           "type": "array"
         },
         "from": {
-          "description": "Sender, \"Name \u003cuser@verified-domain\u003e\" or a bare address. Not with transactional_id (it sets the sender).",
+          "description": "Sender, \"Name \u003cuser@your-domain\u003e\" or a bare address: an address on a verified domain (list-domains) or one of your mailboxes, a free mailbox included (list-mailboxes). Required, except with transactional_id (it sets the sender, so do not pass one).",
           "type": "string"
         },
         "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
           "description": "Custom headers, {name: value}.",
           "type": "object"
         },
         "html": {
+          "description": "HTML body. Give html, text or both (not with transactional_id).",
           "type": "string"
         },
-        "idempotencyKey": {
+        "idempotency_key": {
           "description": "Idempotency-Key header: a retry with the same key sends once.",
           "type": "string"
         },
-        "replyTo": {
+        "metadata": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Your own key-value data stored with the email and sent in its webhooks, {key: value} (at most 10 KB).",
+          "type": "object"
+        },
+        "reply_to": {
           "description": "Reply-To addresses.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
-        "scheduledAt": {
+        "scheduled_at": {
           "description": "ISO 8601 time or relative time (in 30 minutes, in 2 hours, in 3 days) to send later, within 30 days.",
           "type": "string"
         },
@@ -162,8 +206,22 @@
           "type": "string"
         },
         "tags": {
-          "description": "Tags, [{name, value}].",
+          "description": "Tags, [{name, value}]: letters, digits, _ and -.",
           "items": {
+            "properties": {
+              "name": {
+                "description": "Tag name.",
+                "type": "string"
+              },
+              "value": {
+                "description": "Tag value.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "value"
+            ],
             "type": "object"
           },
           "type": "array"
@@ -173,6 +231,7 @@
           "type": "object"
         },
         "text": {
+          "description": "Plain-text body (default: made from html).",
           "type": "string"
         },
         "to": {
@@ -195,7 +254,7 @@
           "type": "boolean"
         },
         "transactional_id": {
-          "description": "Send a transactional email (tx_...): it sets the sender, subject, reply-to, preview text and content (its template's published version). Do not pass from, subject, replyTo, html, text or template with it.",
+          "description": "Send a transactional email (tx_...): it sets the sender, subject, reply-to, preview text and content (its template's published version). Do not pass from, subject, reply_to, html, text or template with it.",
           "type": "string"
         },
         "variables": {
@@ -207,11 +266,19 @@
         "to"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Send email"
     }
   },
   {
     "name": "send-batch-emails",
-    "description": "Send up to 100 emails in one call.",
+    "title": "Send batch emails",
+    "description": "Send up to 100 different emails in one call (each its own recipients and content). For one email use send-email; for the same email to a contact list use a broadcast.",
     "method": "POST",
     "path": "/emails/batch",
     "family": "Emails",
@@ -220,27 +287,173 @@
         "name": "emails",
         "type": "array",
         "items": "object",
-        "description": "Emails, each shaped like send-email's body (snake_case: reply_to, scheduled_at).",
+        "description": "Emails, each shaped like send-email's arguments.",
         "required": true
       },
       {
-        "name": "idempotencyKey",
+        "name": "idempotency_key",
         "type": "string",
-        "description": "Idempotency-Key header."
+        "description": "Idempotency-Key header: a retry with the same key sends once."
       }
     ],
     "input_schema": {
       "additionalProperties": false,
       "properties": {
         "emails": {
-          "description": "Emails, each shaped like send-email's body (snake_case: reply_to, scheduled_at).",
+          "description": "Emails, each shaped like send-email's arguments.",
           "items": {
+            "properties": {
+              "attachments": {
+                "description": "Attachments: each a file given as base64 content or as a public https path.",
+                "items": {
+                  "properties": {
+                    "content": {
+                      "description": "The file, base64 encoded (or use path).",
+                      "type": "string"
+                    },
+                    "content_id": {
+                      "description": "Content-ID, to show the file inline in the HTML with cid:\u003ccontent_id\u003e.",
+                      "type": "string"
+                    },
+                    "content_type": {
+                      "description": "MIME type (default: guessed from the file name).",
+                      "type": "string"
+                    },
+                    "filename": {
+                      "description": "File name shown to the recipient.",
+                      "type": "string"
+                    },
+                    "path": {
+                      "description": "Instead of content: a public https URL send.io downloads.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "filename"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "bcc": {
+                "description": "Bcc addresses.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "cc": {
+                "description": "Cc addresses.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "from": {
+                "description": "Sender, \"Name \u003cuser@your-domain\u003e\" or a bare address: an address on a verified domain (list-domains) or one of your mailboxes, a free mailbox included (list-mailboxes). Required, except with transactional_id (it sets the sender, so do not pass one).",
+                "type": "string"
+              },
+              "headers": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Custom headers, {name: value}.",
+                "type": "object"
+              },
+              "html": {
+                "description": "HTML body. Give html, text or both (not with transactional_id).",
+                "type": "string"
+              },
+              "metadata": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Your own key-value data stored with the email and sent in its webhooks, {key: value} (at most 10 KB).",
+                "type": "object"
+              },
+              "reply_to": {
+                "description": "Reply-To addresses.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "scheduled_at": {
+                "description": "ISO 8601 time or relative time (in 30 minutes, in 2 hours, in 3 days) to send later, within 30 days.",
+                "type": "string"
+              },
+              "subject": {
+                "description": "Subject line. Not with transactional_id.",
+                "type": "string"
+              },
+              "tags": {
+                "description": "Tags, [{name, value}]: letters, digits, _ and -.",
+                "items": {
+                  "properties": {
+                    "name": {
+                      "description": "Tag name.",
+                      "type": "string"
+                    },
+                    "value": {
+                      "description": "Tag value.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "value"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "template": {
+                "description": "Deprecated: send a template with transactional_id instead (create one with create-transactional-email). Still accepted for now: {id (id or alias), variables?}.",
+                "type": "object"
+              },
+              "text": {
+                "description": "Plain-text body (default: made from html).",
+                "type": "string"
+              },
+              "to": {
+                "description": "Recipient addresses (1 to 50 with cc and bcc).",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "topic_id": {
+                "description": "Topic the email belongs to (unsubscribed contacts are skipped).",
+                "type": "string"
+              },
+              "track_clicks": {
+                "description": "Click tracking for this email (default: the domain's setting, or the transactional email's).",
+                "type": "boolean"
+              },
+              "track_opens": {
+                "description": "Open tracking for this email (default: the domain's setting, or the transactional email's).",
+                "type": "boolean"
+              },
+              "transactional_id": {
+                "description": "Send a transactional email (tx_...): it sets the sender, subject, reply-to, preview text and content (its template's published version). Do not pass from, subject, reply_to, html, text or template with it.",
+                "type": "string"
+              },
+              "variables": {
+                "description": "With transactional_id: the template's variable values, {key: value}.",
+                "type": "object"
+              }
+            },
+            "required": [
+              "to"
+            ],
             "type": "object"
           },
+          "maxItems": 100,
+          "minItems": 1,
           "type": "array"
         },
-        "idempotencyKey": {
-          "description": "Idempotency-Key header.",
+        "idempotency_key": {
+          "description": "Idempotency-Key header: a retry with the same key sends once.",
           "type": "string"
         }
       },
@@ -248,10 +461,18 @@
         "emails"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Send batch emails"
     }
   },
   {
     "name": "list-emails",
+    "title": "List emails",
     "description": "List sent emails, newest first, optionally only those of one transactional email.",
     "method": "GET",
     "path": "/emails",
@@ -302,10 +523,18 @@
       },
       "required": [],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List emails"
     }
   },
   {
     "name": "get-email",
+    "title": "Get email",
     "description": "Get a sent email with its status and content.",
     "method": "GET",
     "path": "/emails/{id}",
@@ -330,10 +559,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get email"
     }
   },
   {
     "name": "update-email",
+    "title": "Update email",
     "description": "Reschedule a scheduled email.",
     "method": "PATCH",
     "path": "/emails/{id}",
@@ -346,9 +583,9 @@
         "required": true
       },
       {
-        "name": "scheduledAt",
+        "name": "scheduled_at",
         "type": "string",
-        "description": "New send time (ISO 8601).",
+        "description": "New send time: ISO 8601 or relative time (in 2 hours), within 30 days.",
         "required": true
       }
     ],
@@ -359,20 +596,28 @@
           "description": "The email id.",
           "type": "string"
         },
-        "scheduledAt": {
-          "description": "New send time (ISO 8601).",
+        "scheduled_at": {
+          "description": "New send time: ISO 8601 or relative time (in 2 hours), within 30 days.",
           "type": "string"
         }
       },
       "required": [
         "id",
-        "scheduledAt"
+        "scheduled_at"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Update email"
     }
   },
   {
     "name": "cancel-email",
+    "title": "Cancel email",
     "description": "Cancel a scheduled email before it is sent.",
     "method": "POST",
     "path": "/emails/{id}/cancel",
@@ -397,10 +642,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Cancel email"
     }
   },
   {
     "name": "list-email-events",
+    "title": "List email events",
     "description": "List the delivery timeline of a sent email (sent, delivered, bounced, ...).",
     "method": "GET",
     "path": "/emails/{id}/events",
@@ -425,10 +678,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List email events"
     }
   },
   {
     "name": "list-email-attachments",
+    "title": "List email attachments",
     "description": "List the attachments of a sent email, with download URLs.",
     "method": "GET",
     "path": "/emails/{id}/attachments",
@@ -453,10 +714,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List email attachments"
     }
   },
   {
     "name": "get-email-attachment",
+    "title": "Get email attachment",
     "description": "Get one attachment of a sent email, with its download URL.",
     "method": "GET",
     "path": "/emails/{id}/attachments/{attachment}",
@@ -492,10 +761,18 @@
         "attachment"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get email attachment"
     }
   },
   {
     "name": "list-received-emails",
+    "title": "List received emails",
     "description": "List emails received on your domains, newest first.",
     "method": "GET",
     "path": "/emails/receiving",
@@ -537,10 +814,18 @@
       },
       "required": [],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List received emails"
     }
   },
   {
     "name": "get-received-email",
+    "title": "Get received email",
     "description": "Get a received email with its headers, html and text.",
     "method": "GET",
     "path": "/emails/receiving/{id}",
@@ -565,10 +850,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get received email"
     }
   },
   {
     "name": "list-received-email-attachments",
+    "title": "List received email attachments",
     "description": "List the attachments of a received email, with download URLs.",
     "method": "GET",
     "path": "/emails/receiving/{id}/attachments",
@@ -593,10 +886,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List received email attachments"
     }
   },
   {
     "name": "get-received-email-attachment",
+    "title": "Get received email attachment",
     "description": "Get one attachment of a received email, with its download URL.",
     "method": "GET",
     "path": "/emails/receiving/{id}/attachments/{attachment}",
@@ -632,10 +933,18 @@
         "attachment"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get received email attachment"
     }
   },
   {
     "name": "create-template",
+    "title": "Create template",
     "description": "Create a template: an email design, saved as a draft until published (From and subject are optional defaults).",
     "method": "POST",
     "path": "/templates",
@@ -654,16 +963,19 @@
       {
         "name": "html",
         "type": "string",
+        "description": "The HTML content; variables as {{KEY}}.",
         "required": true
       },
       {
         "name": "name",
         "type": "string",
+        "description": "Your name for the template.",
         "required": true
       },
       {
         "name": "preview_text",
-        "type": "string"
+        "type": "string",
+        "description": "Inbox preview text shown after the subject."
       },
       {
         "name": "reply_to",
@@ -687,13 +999,14 @@
       },
       {
         "name": "text",
-        "type": "string"
+        "type": "string",
+        "description": "Plain-text content (default: made from html)."
       },
       {
         "name": "variables",
         "type": "array",
         "items": "object",
-        "description": "Variables, [{key, type: string|number (handlebars also boolean|object|array), fallback_value?}]."
+        "description": "The template's variables."
       },
       {
         "name": "version_comment",
@@ -718,12 +1031,15 @@
           "type": "string"
         },
         "html": {
+          "description": "The HTML content; variables as {{KEY}}.",
           "type": "string"
         },
         "name": {
+          "description": "Your name for the template.",
           "type": "string"
         },
         "preview_text": {
+          "description": "Inbox preview text shown after the subject.",
           "type": "string"
         },
         "reply_to": {
@@ -746,11 +1062,35 @@
           "type": "string"
         },
         "text": {
+          "description": "Plain-text content (default: made from html).",
           "type": "string"
         },
         "variables": {
-          "description": "Variables, [{key, type: string|number (handlebars also boolean|object|array), fallback_value?}].",
+          "description": "The template's variables.",
           "items": {
+            "properties": {
+              "fallback_value": {
+                "description": "Value used when a send gives none."
+              },
+              "key": {
+                "description": "Variable name, as used in {{KEY}}.",
+                "type": "string"
+              },
+              "type": {
+                "description": "Value type (handlebars templates also boolean, object and array).",
+                "enum": [
+                  "string",
+                  "number",
+                  "boolean",
+                  "object",
+                  "array"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "key"
+            ],
             "type": "object"
           },
           "type": "array"
@@ -769,11 +1109,19 @@
         "html"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Create template"
     }
   },
   {
     "name": "list-templates",
-    "description": "List templates.",
+    "title": "List templates",
+    "description": "List your templates (email designs) with their name, alias and whether they are published. To send one, create a transactional email from it (create-transactional-email).",
     "method": "GET",
     "path": "/templates",
     "family": "Templates",
@@ -814,10 +1162,18 @@
       },
       "required": [],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List templates"
     }
   },
   {
     "name": "get-template",
+    "title": "Get template",
     "description": "Get a template with its current content and variables.",
     "method": "GET",
     "path": "/templates/{id}",
@@ -842,10 +1198,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get template"
     }
   },
   {
     "name": "update-template",
+    "title": "Update template",
     "description": "Update a template; each save becomes a new draft version.",
     "method": "PATCH",
     "path": "/templates/{id}",
@@ -863,7 +1227,8 @@
       },
       {
         "name": "html",
-        "type": "string"
+        "type": "string",
+        "description": "The HTML content; variables as {{KEY}}."
       },
       {
         "name": "id",
@@ -873,11 +1238,13 @@
       },
       {
         "name": "name",
-        "type": "string"
+        "type": "string",
+        "description": "Your name for the template."
       },
       {
         "name": "preview_text",
-        "type": "string"
+        "type": "string",
+        "description": "Inbox preview text shown after the subject."
       },
       {
         "name": "reply_to",
@@ -901,13 +1268,14 @@
       },
       {
         "name": "text",
-        "type": "string"
+        "type": "string",
+        "description": "Plain-text content (default: made from html)."
       },
       {
         "name": "variables",
         "type": "array",
         "items": "object",
-        "description": "Variables, [{key, type: string|number (handlebars also boolean|object|array), fallback_value?}]."
+        "description": "The template's variables."
       },
       {
         "name": "version_comment",
@@ -932,6 +1300,7 @@
           "type": "string"
         },
         "html": {
+          "description": "The HTML content; variables as {{KEY}}.",
           "type": "string"
         },
         "id": {
@@ -939,9 +1308,11 @@
           "type": "string"
         },
         "name": {
+          "description": "Your name for the template.",
           "type": "string"
         },
         "preview_text": {
+          "description": "Inbox preview text shown after the subject.",
           "type": "string"
         },
         "reply_to": {
@@ -964,11 +1335,35 @@
           "type": "string"
         },
         "text": {
+          "description": "Plain-text content (default: made from html).",
           "type": "string"
         },
         "variables": {
-          "description": "Variables, [{key, type: string|number (handlebars also boolean|object|array), fallback_value?}].",
+          "description": "The template's variables.",
           "items": {
+            "properties": {
+              "fallback_value": {
+                "description": "Value used when a send gives none."
+              },
+              "key": {
+                "description": "Variable name, as used in {{KEY}}.",
+                "type": "string"
+              },
+              "type": {
+                "description": "Value type (handlebars templates also boolean, object and array).",
+                "enum": [
+                  "string",
+                  "number",
+                  "boolean",
+                  "object",
+                  "array"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "key"
+            ],
             "type": "object"
           },
           "type": "array"
@@ -986,10 +1381,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Update template"
     }
   },
   {
     "name": "publish-template",
+    "title": "Publish template",
     "description": "Publish a template's draft so sends, transactional emails and new broadcasts use it (it needs content; From and subject are optional).",
     "method": "POST",
     "path": "/templates/{id}/publish",
@@ -1014,10 +1417,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Publish template"
     }
   },
   {
     "name": "get-template-publish-impact",
+    "title": "Get template publish impact",
     "description": "Check what publishing a template version would change: new required variables, removed defaults, the transactional emails and automations that use it.",
     "method": "GET",
     "path": "/templates/{id}/publish-impact",
@@ -1051,10 +1462,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get template publish impact"
     }
   },
   {
     "name": "duplicate-template",
+    "title": "Duplicate template",
     "description": "Copy a template as a new draft template.",
     "method": "POST",
     "path": "/templates/{id}/duplicate",
@@ -1079,11 +1498,19 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Duplicate template"
     }
   },
   {
     "name": "remove-template",
-    "description": "Delete a template.",
+    "title": "Remove template",
+    "description": "Delete a template. Refused (409 template_in_use) while an automation's Send email step or a transactional email uses it: the answer names them, change those first.",
     "method": "DELETE",
     "path": "/templates/{id}",
     "family": "Templates",
@@ -1107,10 +1534,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Remove template"
     }
   },
   {
     "name": "render-template",
+    "title": "Render template",
     "description": "Render a template with variables, without sending.",
     "method": "POST",
     "path": "/templates/{id}/render",
@@ -1170,11 +1605,19 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Render template"
     }
   },
   {
     "name": "send-test-template",
-    "description": "Send a test of a template to 1 to 5 addresses.",
+    "title": "Send test template",
+    "description": "Send a test of a template's draft or published content to 1 to 5 of your own addresses, to check how it looks. Not for real recipients: use send-email with a transactional_id for that.",
     "method": "POST",
     "path": "/templates/{id}/test",
     "family": "Templates",
@@ -1244,10 +1687,18 @@
         "to"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Send test template"
     }
   },
   {
     "name": "list-template-versions",
+    "title": "List template versions",
     "description": "List a template's saved versions, newest first.",
     "method": "GET",
     "path": "/templates/{id}/versions",
@@ -1283,10 +1734,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List template versions"
     }
   },
   {
     "name": "get-template-version",
+    "title": "Get template version",
     "description": "Get one saved version of a template.",
     "method": "GET",
     "path": "/templates/{id}/versions/{version}",
@@ -1322,10 +1781,18 @@
         "version"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get template version"
     }
   },
   {
     "name": "update-template-version",
+    "title": "Update template version",
     "description": "Rename or comment a saved template version.",
     "method": "PATCH",
     "path": "/templates/{id}/versions/{version}",
@@ -1333,7 +1800,8 @@
     "params": [
       {
         "name": "comment",
-        "type": "string"
+        "type": "string",
+        "description": "Comment for the version."
       },
       {
         "name": "id",
@@ -1343,7 +1811,8 @@
       },
       {
         "name": "name",
-        "type": "string"
+        "type": "string",
+        "description": "Label for the version."
       },
       {
         "name": "version",
@@ -1356,6 +1825,7 @@
       "additionalProperties": false,
       "properties": {
         "comment": {
+          "description": "Comment for the version.",
           "type": "string"
         },
         "id": {
@@ -1363,6 +1833,7 @@
           "type": "string"
         },
         "name": {
+          "description": "Label for the version.",
           "type": "string"
         },
         "version": {
@@ -1375,10 +1846,18 @@
         "version"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Update template version"
     }
   },
   {
     "name": "remove-template-version",
+    "title": "Remove template version",
     "description": "Hide a saved template version (not the published one).",
     "method": "DELETE",
     "path": "/templates/{id}/versions/{version}",
@@ -1414,10 +1893,18 @@
         "version"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Remove template version"
     }
   },
   {
     "name": "activate-template-version",
+    "title": "Activate template version",
     "description": "Make a saved version the template's published version.",
     "method": "POST",
     "path": "/templates/{id}/versions/{version}/activate",
@@ -1453,10 +1940,18 @@
         "version"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Activate template version"
     }
   },
   {
     "name": "create-transactional-email",
+    "title": "Create transactional email",
     "description": "Create a transactional email: a named send of a published template with its own From, subject and tracking, sent by id with send-email's transactional_id.",
     "method": "POST",
     "path": "/transactional",
@@ -1465,11 +1960,11 @@
       {
         "name": "from",
         "type": "string",
-        "description": "Sender, \"Name \u003cuser@verified-domain\u003e\" or an address on a verified sending domain.",
+        "description": "Sender, \"Name \u003cuser@your-domain\u003e\" or a bare address: an address on a verified domain (list-domains) or one of your mailboxes, a free mailbox included (list-mailboxes).",
         "required": true
       },
       {
-        "name": "idempotencyKey",
+        "name": "idempotency_key",
         "type": "string",
         "description": "Idempotency-Key header: a retry with the same key returns the first answer."
       },
@@ -1517,10 +2012,10 @@
       "additionalProperties": false,
       "properties": {
         "from": {
-          "description": "Sender, \"Name \u003cuser@verified-domain\u003e\" or an address on a verified sending domain.",
+          "description": "Sender, \"Name \u003cuser@your-domain\u003e\" or a bare address: an address on a verified domain (list-domains) or one of your mailboxes, a free mailbox included (list-mailboxes).",
           "type": "string"
         },
-        "idempotencyKey": {
+        "idempotency_key": {
           "description": "Idempotency-Key header: a retry with the same key returns the first answer.",
           "type": "string"
         },
@@ -1563,10 +2058,18 @@
         "subject"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Create transactional email"
     }
   },
   {
     "name": "list-transactional-emails",
+    "title": "List transactional emails",
     "description": "List transactional emails, optionally filtered by search or template.",
     "method": "GET",
     "path": "/transactional",
@@ -1626,10 +2129,18 @@
       },
       "required": [],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List transactional emails"
     }
   },
   {
     "name": "get-transactional-email",
+    "title": "Get transactional email",
     "description": "Get a transactional email with the variables of the template version its sends use now.",
     "method": "GET",
     "path": "/transactional/{id}",
@@ -1654,10 +2165,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get transactional email"
     }
   },
   {
     "name": "update-transactional-email",
+    "title": "Update transactional email",
     "description": "Update a transactional email (only the fields given change; sends use the change within 10 seconds).",
     "method": "PATCH",
     "path": "/transactional/{id}",
@@ -1671,7 +2190,7 @@
       {
         "name": "from",
         "type": "string",
-        "description": "Sender, \"Name \u003cuser@verified-domain\u003e\" or an address on a verified sending domain."
+        "description": "Sender, \"Name \u003cuser@your-domain\u003e\" or a bare address: an address on a verified domain (list-domains) or one of your mailboxes, a free mailbox included (list-mailboxes)."
       },
       {
         "name": "id",
@@ -1680,7 +2199,7 @@
         "required": true
       },
       {
-        "name": "idempotencyKey",
+        "name": "idempotency_key",
         "type": "string",
         "description": "Idempotency-Key header: a retry with the same key returns the first answer."
       },
@@ -1729,14 +2248,14 @@
           "type": "string"
         },
         "from": {
-          "description": "Sender, \"Name \u003cuser@verified-domain\u003e\" or an address on a verified sending domain.",
+          "description": "Sender, \"Name \u003cuser@your-domain\u003e\" or a bare address: an address on a verified domain (list-domains) or one of your mailboxes, a free mailbox included (list-mailboxes).",
           "type": "string"
         },
         "id": {
           "description": "The transactional email id (tx_...).",
           "type": "string"
         },
-        "idempotencyKey": {
+        "idempotency_key": {
           "description": "Idempotency-Key header: a retry with the same key returns the first answer.",
           "type": "string"
         },
@@ -1776,10 +2295,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Update transactional email"
     }
   },
   {
     "name": "remove-transactional-email",
+    "title": "Remove transactional email",
     "description": "Delete a transactional email (its sends are refused from then on; its emails and stats stay).",
     "method": "DELETE",
     "path": "/transactional/{id}",
@@ -1804,11 +2331,19 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Remove transactional email"
     }
   },
   {
     "name": "send-test-transactional-email",
-    "description": "Send a test of a transactional email to 1 to 5 addresses (subject marked [Test]; not counted in stats).",
+    "title": "Send test transactional email",
+    "description": "Send a test of a transactional email to 1 to 5 of your own addresses (subject marked [Test]; not counted in stats). To send it for real, use send-email with its transactional_id.",
     "method": "POST",
     "path": "/transactional/{id}/test",
     "family": "Transactional emails",
@@ -1856,10 +2391,18 @@
         "to"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Send test transactional email"
     }
   },
   {
     "name": "get-transactional-email-stats",
+    "title": "Get transactional email stats",
     "description": "Get a transactional email's numbers: sent, delivered, opens, clicks and bounces, a daily series and the split per template version.",
     "method": "GET",
     "path": "/transactional/{id}/stats",
@@ -1937,10 +2480,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get transactional email stats"
     }
   },
   {
     "name": "create-contact",
+    "title": "Create contact",
     "description": "Create a contact (one per email address).",
     "method": "POST",
     "path": "/contacts",
@@ -1954,15 +2505,18 @@
       {
         "name": "email",
         "type": "string",
+        "description": "The contact's email address.",
         "required": true
       },
       {
         "name": "first_name",
-        "type": "string"
+        "type": "string",
+        "description": "First name."
       },
       {
         "name": "last_name",
-        "type": "string"
+        "type": "string",
+        "description": "Last name."
       },
       {
         "name": "properties",
@@ -1973,13 +2527,13 @@
         "name": "segments",
         "type": "array",
         "items": "object",
-        "description": "Segments to join, [{id, status?: subscribed|unsubscribed|cleaned|pending}]."
+        "description": "Segments to join."
       },
       {
         "name": "topics",
         "type": "array",
         "items": "object",
-        "description": "Topic subscriptions, [{id, subscription: opt_in|opt_out}]."
+        "description": "Topic subscriptions."
       },
       {
         "name": "unsubscribed",
@@ -1995,12 +2549,15 @@
           "type": "boolean"
         },
         "email": {
+          "description": "The contact's email address.",
           "type": "string"
         },
         "first_name": {
+          "description": "First name.",
           "type": "string"
         },
         "last_name": {
+          "description": "Last name.",
           "type": "string"
         },
         "properties": {
@@ -2008,15 +2565,52 @@
           "type": "object"
         },
         "segments": {
-          "description": "Segments to join, [{id, status?: subscribed|unsubscribed|cleaned|pending}].",
+          "description": "Segments to join.",
           "items": {
+            "properties": {
+              "id": {
+                "description": "The segment id.",
+                "type": "string"
+              },
+              "status": {
+                "description": "The contact's status in the segment (default subscribed).",
+                "enum": [
+                  "subscribed",
+                  "unsubscribed",
+                  "cleaned",
+                  "pending"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
             "type": "object"
           },
           "type": "array"
         },
         "topics": {
-          "description": "Topic subscriptions, [{id, subscription: opt_in|opt_out}].",
+          "description": "Topic subscriptions.",
           "items": {
+            "properties": {
+              "id": {
+                "description": "The topic id.",
+                "type": "string"
+              },
+              "subscription": {
+                "description": "Opt in to or out of the topic.",
+                "enum": [
+                  "opt_in",
+                  "opt_out"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "subscription"
+            ],
             "type": "object"
           },
           "type": "array"
@@ -2030,10 +2624,18 @@
         "email"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Create contact"
     }
   },
   {
     "name": "list-contacts",
+    "title": "List contacts",
     "description": "List contacts, optionally filtered by search, status, segment or topic.",
     "method": "GET",
     "path": "/contacts",
@@ -2077,19 +2679,6 @@
         "name": "topic_id",
         "type": "string",
         "description": "Only contacts opted in to this topic."
-      },
-      {
-        "name": "verification_status",
-        "type": "string",
-        "enum": [
-          "pending",
-          "valid",
-          "invalid",
-          "risky",
-          "unknown",
-          "none"
-        ],
-        "description": "Email verification result (none: never verified)."
       }
     ],
     "input_schema": {
@@ -2128,26 +2717,22 @@
         "topic_id": {
           "description": "Only contacts opted in to this topic.",
           "type": "string"
-        },
-        "verification_status": {
-          "description": "Email verification result (none: never verified).",
-          "enum": [
-            "pending",
-            "valid",
-            "invalid",
-            "risky",
-            "unknown",
-            "none"
-          ],
-          "type": "string"
         }
       },
       "required": [],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List contacts"
     }
   },
   {
     "name": "get-contact",
+    "title": "Get contact",
     "description": "Get a contact with its properties.",
     "method": "GET",
     "path": "/contacts/{id}",
@@ -2172,10 +2757,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get contact"
     }
   },
   {
     "name": "update-contact",
+    "title": "Update contact",
     "description": "Update a contact's name, subscription or properties (null clears a property).",
     "method": "PATCH",
     "path": "/contacts/{id}",
@@ -2188,7 +2781,8 @@
       },
       {
         "name": "first_name",
-        "type": "string"
+        "type": "string",
+        "description": "First name."
       },
       {
         "name": "id",
@@ -2198,7 +2792,8 @@
       },
       {
         "name": "last_name",
-        "type": "string"
+        "type": "string",
+        "description": "Last name."
       },
       {
         "name": "properties",
@@ -2219,6 +2814,7 @@
           "type": "boolean"
         },
         "first_name": {
+          "description": "First name.",
           "type": "string"
         },
         "id": {
@@ -2226,6 +2822,7 @@
           "type": "string"
         },
         "last_name": {
+          "description": "Last name.",
           "type": "string"
         },
         "properties": {
@@ -2241,10 +2838,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Update contact"
     }
   },
   {
     "name": "remove-contact",
+    "title": "Remove contact",
     "description": "Delete a contact.",
     "method": "DELETE",
     "path": "/contacts/{id}",
@@ -2269,10 +2874,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Remove contact"
     }
   },
   {
     "name": "list-contact-segments",
+    "title": "List contact segments",
     "description": "List the segments a contact belongs to.",
     "method": "GET",
     "path": "/contacts/{id}/segments",
@@ -2297,10 +2910,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List contact segments"
     }
   },
   {
     "name": "add-contact-to-segment",
+    "title": "Add contact to segment",
     "description": "Add a contact to a segment.",
     "method": "POST",
     "path": "/contacts/{id}/segments/{segment}",
@@ -2336,10 +2957,18 @@
         "segment"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Add contact to segment"
     }
   },
   {
     "name": "remove-contact-from-segment",
+    "title": "Remove contact from segment",
     "description": "Remove a contact from a segment.",
     "method": "DELETE",
     "path": "/contacts/{id}/segments/{segment}",
@@ -2375,10 +3004,18 @@
         "segment"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Remove contact from segment"
     }
   },
   {
     "name": "list-contact-topics",
+    "title": "List contact topics",
     "description": "List a contact's topic subscriptions.",
     "method": "GET",
     "path": "/contacts/{id}/topics",
@@ -2403,10 +3040,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List contact topics"
     }
   },
   {
     "name": "update-contact-topics",
+    "title": "Update contact topics",
     "description": "Opt a contact in or out of topics.",
     "method": "PATCH",
     "path": "/contacts/{id}/topics",
@@ -2422,7 +3067,7 @@
         "name": "topics",
         "type": "array",
         "items": "object",
-        "description": "Topic subscriptions, [{id, subscription: opt_in|opt_out}].",
+        "description": "Topic subscriptions.",
         "required": true
       }
     ],
@@ -2434,8 +3079,26 @@
           "type": "string"
         },
         "topics": {
-          "description": "Topic subscriptions, [{id, subscription: opt_in|opt_out}].",
+          "description": "Topic subscriptions.",
           "items": {
+            "properties": {
+              "id": {
+                "description": "The topic id.",
+                "type": "string"
+              },
+              "subscription": {
+                "description": "Opt in to or out of the topic.",
+                "enum": [
+                  "opt_in",
+                  "opt_out"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "subscription"
+            ],
             "type": "object"
           },
           "type": "array"
@@ -2446,11 +3109,19 @@
         "topics"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Update contact topics"
     }
   },
   {
     "name": "create-contact-import",
-    "description": "Import contacts from CSV text or from a CSV at a URL (or create an import that takes its file at an upload URL).",
+    "title": "Create contact import",
+    "description": "Import contacts from CSV text (csv) or from a CSV at a URL (file_url), or create an import that takes its file at an upload URL (upload: \"url\"). column_map is optional for a file with a header row (its headers map the fields) and required to start a staged import, e.g. {\"email\": \"Email\"}.",
     "method": "POST",
     "path": "/contacts/imports",
     "family": "Contact imports",
@@ -2459,7 +3130,7 @@
       {
         "name": "column_map",
         "type": "object",
-        "description": "Which column holds each field: {email, first_name?, last_name?, unsubscribed?, properties?: {key: {column, type?}}}; header names, or zero-based positions."
+        "description": "Which column holds each field: {email, first_name?, last_name?, unsubscribed?, properties?: {key: {column, type?}}}, by header name or zero-based position, e.g. {\"email\": \"Email\", \"first_name\": \"First name\"}. Optional when an import with a header row starts at once: the column headed email is the email, first_name, last_name and unsubscribed are those fields, and other headers that are valid property keys map to those properties. Required to start a staged import (email at least)."
       },
       {
         "name": "create_missing_properties",
@@ -2505,11 +3176,12 @@
         "name": "segments",
         "type": "array",
         "items": "object",
-        "description": "Segments to join, [{id, status?: subscribed|unsubscribed|cleaned|pending}]."
+        "description": "Segments to join."
       },
       {
         "name": "source",
-        "type": "string"
+        "type": "string",
+        "description": "Where the contacts came from, shown with the import."
       },
       {
         "name": "start",
@@ -2520,7 +3192,7 @@
         "name": "topics",
         "type": "array",
         "items": "object",
-        "description": "Topic subscriptions, [{id, subscription: opt_in|opt_out}]."
+        "description": "Topic subscriptions."
       },
       {
         "name": "unsubscribed",
@@ -2534,18 +3206,13 @@
           "url"
         ],
         "description": "\"url\": no file now; the result's upload_url takes the CSV by HTTP PUT."
-      },
-      {
-        "name": "verify",
-        "type": "boolean",
-        "description": "Verify the imported email addresses (default true; each address checked costs credits, see get-pricing)."
       }
     ],
     "input_schema": {
       "additionalProperties": false,
       "properties": {
         "column_map": {
-          "description": "Which column holds each field: {email, first_name?, last_name?, unsubscribed?, properties?: {key: {column, type?}}}; header names, or zero-based positions.",
+          "description": "Which column holds each field: {email, first_name?, last_name?, unsubscribed?, properties?: {key: {column, type?}}}, by header name or zero-based position, e.g. {\"email\": \"Email\", \"first_name\": \"First name\"}. Optional when an import with a header row starts at once: the column headed email is the email, first_name, last_name and unsubscribed are those fields, and other headers that are valid property keys map to those properties. Required to start a staged import (email at least).",
           "type": "object"
         },
         "create_missing_properties": {
@@ -2583,13 +3250,33 @@
           "type": "string"
         },
         "segments": {
-          "description": "Segments to join, [{id, status?: subscribed|unsubscribed|cleaned|pending}].",
+          "description": "Segments to join.",
           "items": {
+            "properties": {
+              "id": {
+                "description": "The segment id.",
+                "type": "string"
+              },
+              "status": {
+                "description": "The contact's status in the segment (default subscribed).",
+                "enum": [
+                  "subscribed",
+                  "unsubscribed",
+                  "cleaned",
+                  "pending"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
             "type": "object"
           },
           "type": "array"
         },
         "source": {
+          "description": "Where the contacts came from, shown with the import.",
           "type": "string"
         },
         "start": {
@@ -2597,8 +3284,26 @@
           "type": "boolean"
         },
         "topics": {
-          "description": "Topic subscriptions, [{id, subscription: opt_in|opt_out}].",
+          "description": "Topic subscriptions.",
           "items": {
+            "properties": {
+              "id": {
+                "description": "The topic id.",
+                "type": "string"
+              },
+              "subscription": {
+                "description": "Opt in to or out of the topic.",
+                "enum": [
+                  "opt_in",
+                  "opt_out"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "subscription"
+            ],
             "type": "object"
           },
           "type": "array"
@@ -2613,18 +3318,22 @@
             "url"
           ],
           "type": "string"
-        },
-        "verify": {
-          "description": "Verify the imported email addresses (default true; each address checked costs credits, see get-pricing).",
-          "type": "boolean"
         }
       },
       "required": [],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Create contact import"
     }
   },
   {
     "name": "list-contact-imports",
+    "title": "List contact imports",
     "description": "List contact imports, newest first.",
     "method": "GET",
     "path": "/contacts/imports",
@@ -2689,10 +3398,18 @@
       },
       "required": [],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List contact imports"
     }
   },
   {
     "name": "get-contact-import",
+    "title": "Get contact import",
     "description": "Get a contact import's status and counts.",
     "method": "GET",
     "path": "/contacts/imports/{id}",
@@ -2717,10 +3434,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get contact import"
     }
   },
   {
     "name": "start-contact-import",
+    "title": "Start contact import",
     "description": "Start a staged contact import, optionally setting its column map and options.",
     "method": "POST",
     "path": "/contacts/imports/{id}/start",
@@ -2729,7 +3454,7 @@
       {
         "name": "column_map",
         "type": "object",
-        "description": "Which column holds each field: {email, first_name?, last_name?, unsubscribed?, properties?: {key: {column, type?}}}; header names, or zero-based positions."
+        "description": "Which column holds each field: {email, first_name?, last_name?, unsubscribed?, properties?: {key: {column, type?}}}, by header name or zero-based position, e.g. {\"email\": \"Email\", \"first_name\": \"First name\"}. Optional when an import with a header row starts at once: the column headed email is the email, first_name, last_name and unsubscribed are those fields, and other headers that are valid property keys map to those properties. Required to start a staged import (email at least)."
       },
       {
         "name": "create_missing_properties",
@@ -2760,30 +3485,25 @@
         "name": "segments",
         "type": "array",
         "items": "object",
-        "description": "Segments to join, [{id, status?: subscribed|unsubscribed|cleaned|pending}]."
+        "description": "Segments to join."
       },
       {
         "name": "topics",
         "type": "array",
         "items": "object",
-        "description": "Topic subscriptions, [{id, subscription: opt_in|opt_out}]."
+        "description": "Topic subscriptions."
       },
       {
         "name": "unsubscribed",
         "type": "boolean",
         "description": "Set every imported contact's subscription state."
-      },
-      {
-        "name": "verify",
-        "type": "boolean",
-        "description": "Verify the imported email addresses (default true; each address checked costs credits, see get-pricing)."
       }
     ],
     "input_schema": {
       "additionalProperties": false,
       "properties": {
         "column_map": {
-          "description": "Which column holds each field: {email, first_name?, last_name?, unsubscribed?, properties?: {key: {column, type?}}}; header names, or zero-based positions.",
+          "description": "Which column holds each field: {email, first_name?, last_name?, unsubscribed?, properties?: {key: {column, type?}}}, by header name or zero-based position, e.g. {\"email\": \"Email\", \"first_name\": \"First name\"}. Optional when an import with a header row starts at once: the column headed email is the email, first_name, last_name and unsubscribed are those fields, and other headers that are valid property keys map to those properties. Required to start a staged import (email at least).",
           "type": "object"
         },
         "create_missing_properties": {
@@ -2807,15 +3527,52 @@
           "type": "string"
         },
         "segments": {
-          "description": "Segments to join, [{id, status?: subscribed|unsubscribed|cleaned|pending}].",
+          "description": "Segments to join.",
           "items": {
+            "properties": {
+              "id": {
+                "description": "The segment id.",
+                "type": "string"
+              },
+              "status": {
+                "description": "The contact's status in the segment (default subscribed).",
+                "enum": [
+                  "subscribed",
+                  "unsubscribed",
+                  "cleaned",
+                  "pending"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
             "type": "object"
           },
           "type": "array"
         },
         "topics": {
-          "description": "Topic subscriptions, [{id, subscription: opt_in|opt_out}].",
+          "description": "Topic subscriptions.",
           "items": {
+            "properties": {
+              "id": {
+                "description": "The topic id.",
+                "type": "string"
+              },
+              "subscription": {
+                "description": "Opt in to or out of the topic.",
+                "enum": [
+                  "opt_in",
+                  "opt_out"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "subscription"
+            ],
             "type": "object"
           },
           "type": "array"
@@ -2823,20 +3580,24 @@
         "unsubscribed": {
           "description": "Set every imported contact's subscription state.",
           "type": "boolean"
-        },
-        "verify": {
-          "description": "Verify the imported email addresses (default true; each address checked costs credits, see get-pricing).",
-          "type": "boolean"
         }
       },
       "required": [
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Start contact import"
     }
   },
   {
     "name": "create-contact-property",
+    "title": "Create contact property",
     "description": "Define a custom contact property.",
     "method": "POST",
     "path": "/contact-properties",
@@ -2845,7 +3606,7 @@
       {
         "name": "fallback_value",
         "type": "string",
-        "description": "Value used where a contact has none (a number for number properties)."
+        "description": "Value used where a contact has none (of the property's type)."
       },
       {
         "name": "key",
@@ -2858,9 +3619,11 @@
         "type": "string",
         "enum": [
           "string",
-          "number"
+          "number",
+          "boolean",
+          "date"
         ],
-        "description": "Value type.",
+        "description": "Value type, enforced on every write: boolean takes true/false (or \"true\"/\"false\"), date an RFC 3339 time or YYYY-MM-DD (stored as UTC).",
         "required": true
       }
     ],
@@ -2868,7 +3631,7 @@
       "additionalProperties": false,
       "properties": {
         "fallback_value": {
-          "description": "Value used where a contact has none (a number for number properties).",
+          "description": "Value used where a contact has none (of the property's type).",
           "type": "string"
         },
         "key": {
@@ -2876,10 +3639,12 @@
           "type": "string"
         },
         "type": {
-          "description": "Value type.",
+          "description": "Value type, enforced on every write: boolean takes true/false (or \"true\"/\"false\"), date an RFC 3339 time or YYYY-MM-DD (stored as UTC).",
           "enum": [
             "string",
-            "number"
+            "number",
+            "boolean",
+            "date"
           ],
           "type": "string"
         }
@@ -2889,10 +3654,18 @@
         "type"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Create contact property"
     }
   },
   {
     "name": "list-contact-properties",
+    "title": "List contact properties",
     "description": "List custom contact properties, optionally filtered by search.",
     "method": "GET",
     "path": "/contact-properties",
@@ -2943,10 +3716,18 @@
       },
       "required": [],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List contact properties"
     }
   },
   {
     "name": "get-contact-property",
+    "title": "Get contact property",
     "description": "Get a custom contact property.",
     "method": "GET",
     "path": "/contact-properties/{id}",
@@ -2971,10 +3752,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get contact property"
     }
   },
   {
     "name": "update-contact-property",
+    "title": "Update contact property",
     "description": "Change a contact property's fallback value (key and type are fixed).",
     "method": "PATCH",
     "path": "/contact-properties/{id}",
@@ -2983,7 +3772,7 @@
       {
         "name": "fallback_value",
         "type": "string",
-        "description": "New fallback value (a number for number properties), or null."
+        "description": "New fallback value (of the property's type), or null."
       },
       {
         "name": "id",
@@ -2996,7 +3785,7 @@
       "additionalProperties": false,
       "properties": {
         "fallback_value": {
-          "description": "New fallback value (a number for number properties), or null.",
+          "description": "New fallback value (of the property's type), or null.",
           "type": "string"
         },
         "id": {
@@ -3008,10 +3797,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Update contact property"
     }
   },
   {
     "name": "remove-contact-property",
+    "title": "Remove contact property",
     "description": "Delete a custom contact property.",
     "method": "DELETE",
     "path": "/contact-properties/{id}",
@@ -3036,11 +3833,19 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Remove contact property"
     }
   },
   {
     "name": "create-segment",
-    "description": "Create a segment (a static list of contacts).",
+    "title": "Create segment",
+    "description": "Create a segment: a manual list of contacts, or with type rule one whose members its rule decides. A rule segment answers with sync.status building and fills in the background; contacts then join and leave it within seconds of a change.",
     "method": "POST",
     "path": "/segments",
     "family": "Segments",
@@ -3048,13 +3853,50 @@
       {
         "name": "name",
         "type": "string",
+        "description": "The segment's name.",
         "required": true
+      },
+      {
+        "name": "rule",
+        "type": "object",
+        "description": "A rule: a group {type: and|or, rules: [...]} of tests {field, operator, value?} and nested groups. Fields: contact.email|first_name|last_name|unsubscribed|created_at, contact.properties.\u003ckey\u003e, events.\u003cevent name\u003e.last_at|first_at|count. Operators: eq, neq, gt, gte, lt, lte, in, not_in, contains, not_contains, starts_with, ends_with, exists, not_exists, is_empty, is_not_empty, and on dates more_than_days_ago and within_last_days (value: whole days). E.g. {\"type\":\"and\",\"rules\":[{\"field\":\"contact.properties.plan\",\"operator\":\"eq\",\"value\":\"pro\"},{\"field\":\"events.user.logged_in.last_at\",\"operator\":\"more_than_days_ago\",\"value\":30}]}."
+      },
+      {
+        "name": "run_automations",
+        "type": "boolean",
+        "description": "Start automations (and send segment webhooks) for the contacts this build moves in or out (default false: the build is silent)."
+      },
+      {
+        "name": "type",
+        "type": "string",
+        "enum": [
+          "manual",
+          "rule"
+        ],
+        "description": "manual (default): contacts are added and removed by hand; rule: the rule decides. Fixed once created."
       }
     ],
     "input_schema": {
       "additionalProperties": false,
       "properties": {
         "name": {
+          "description": "The segment's name.",
+          "type": "string"
+        },
+        "rule": {
+          "description": "A rule: a group {type: and|or, rules: [...]} of tests {field, operator, value?} and nested groups. Fields: contact.email|first_name|last_name|unsubscribed|created_at, contact.properties.\u003ckey\u003e, events.\u003cevent name\u003e.last_at|first_at|count. Operators: eq, neq, gt, gte, lt, lte, in, not_in, contains, not_contains, starts_with, ends_with, exists, not_exists, is_empty, is_not_empty, and on dates more_than_days_ago and within_last_days (value: whole days). E.g. {\"type\":\"and\",\"rules\":[{\"field\":\"contact.properties.plan\",\"operator\":\"eq\",\"value\":\"pro\"},{\"field\":\"events.user.logged_in.last_at\",\"operator\":\"more_than_days_ago\",\"value\":30}]}.",
+          "type": "object"
+        },
+        "run_automations": {
+          "description": "Start automations (and send segment webhooks) for the contacts this build moves in or out (default false: the build is silent).",
+          "type": "boolean"
+        },
+        "type": {
+          "description": "manual (default): contacts are added and removed by hand; rule: the rule decides. Fixed once created.",
+          "enum": [
+            "manual",
+            "rule"
+          ],
           "type": "string"
         }
       },
@@ -3062,11 +3904,19 @@
         "name"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Create segment"
     }
   },
   {
     "name": "list-segments",
-    "description": "List segments, optionally filtered by search.",
+    "title": "List segments",
+    "description": "List segments, optionally filtered by search or type. Each has its type; a rule segment also its rule, sync and the counts of its last full pass (contacts, subscribed).",
     "method": "GET",
     "path": "/segments",
     "family": "Segments",
@@ -3090,6 +3940,15 @@
         "name": "search",
         "type": "string",
         "description": "Matches the name."
+      },
+      {
+        "name": "type",
+        "type": "string",
+        "enum": [
+          "manual",
+          "rule"
+        ],
+        "description": "Only segments of this type."
       }
     ],
     "input_schema": {
@@ -3112,15 +3971,31 @@
         "search": {
           "description": "Matches the name.",
           "type": "string"
+        },
+        "type": {
+          "description": "Only segments of this type.",
+          "enum": [
+            "manual",
+            "rule"
+          ],
+          "type": "string"
         }
       },
       "required": [],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List segments"
     }
   },
   {
     "name": "get-segment",
-    "description": "Get a segment.",
+    "title": "Get segment",
+    "description": "Get a segment with its type and live counts (contacts: members; subscribed: members mail reaches). A rule segment also has its rule, sync {status: ready|building|failed, synced_at, next_run_at, error} and mass_moves (the last 7 days' hours in which its rule moved over 1,000 contacts and over 25% of its members in or out: [{hour, entered, left}], newest first).",
     "method": "GET",
     "path": "/segments/{id}",
     "family": "Segments",
@@ -3144,11 +4019,19 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get segment"
     }
   },
   {
     "name": "update-segment",
-    "description": "Rename a segment.",
+    "title": "Update segment",
+    "description": "Rename a segment, or change a rule segment's rule: it builds again (an unchanged rule does not). The type cannot be changed.",
     "method": "PATCH",
     "path": "/segments/{id}",
     "family": "Segments",
@@ -3162,7 +4045,17 @@
       {
         "name": "name",
         "type": "string",
-        "required": true
+        "description": "The new name."
+      },
+      {
+        "name": "rule",
+        "type": "object",
+        "description": "A rule: a group {type: and|or, rules: [...]} of tests {field, operator, value?} and nested groups. Fields: contact.email|first_name|last_name|unsubscribed|created_at, contact.properties.\u003ckey\u003e, events.\u003cevent name\u003e.last_at|first_at|count. Operators: eq, neq, gt, gte, lt, lte, in, not_in, contains, not_contains, starts_with, ends_with, exists, not_exists, is_empty, is_not_empty, and on dates more_than_days_ago and within_last_days (value: whole days). E.g. {\"type\":\"and\",\"rules\":[{\"field\":\"contact.properties.plan\",\"operator\":\"eq\",\"value\":\"pro\"},{\"field\":\"events.user.logged_in.last_at\",\"operator\":\"more_than_days_ago\",\"value\":30}]}."
+      },
+      {
+        "name": "run_automations",
+        "type": "boolean",
+        "description": "Start automations (and send segment webhooks) for the contacts this build moves in or out (default false: the build is silent)."
       }
     ],
     "input_schema": {
@@ -3173,18 +4066,115 @@
           "type": "string"
         },
         "name": {
+          "description": "The new name.",
+          "type": "string"
+        },
+        "rule": {
+          "description": "A rule: a group {type: and|or, rules: [...]} of tests {field, operator, value?} and nested groups. Fields: contact.email|first_name|last_name|unsubscribed|created_at, contact.properties.\u003ckey\u003e, events.\u003cevent name\u003e.last_at|first_at|count. Operators: eq, neq, gt, gte, lt, lte, in, not_in, contains, not_contains, starts_with, ends_with, exists, not_exists, is_empty, is_not_empty, and on dates more_than_days_ago and within_last_days (value: whole days). E.g. {\"type\":\"and\",\"rules\":[{\"field\":\"contact.properties.plan\",\"operator\":\"eq\",\"value\":\"pro\"},{\"field\":\"events.user.logged_in.last_at\",\"operator\":\"more_than_days_ago\",\"value\":30}]}.",
+          "type": "object"
+        },
+        "run_automations": {
+          "description": "Start automations (and send segment webhooks) for the contacts this build moves in or out (default false: the build is silent).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Update segment"
+    }
+  },
+  {
+    "name": "preview-segment",
+    "title": "Preview segment",
+    "description": "Count who a rule matches now, without saving anything: matches, with segment_id also entering and leaving (who would join and leave that segment), and per event the rule reads tracked_since (when its history starts) and no_record (contacts with no record of it). After 5 seconds it answers with complete: false and scaled estimates. Members may call it.",
+    "method": "POST",
+    "path": "/segments/preview",
+    "family": "Segments",
+    "params": [
+      {
+        "name": "rule",
+        "type": "object",
+        "description": "A rule: a group {type: and|or, rules: [...]} of tests {field, operator, value?} and nested groups. Fields: contact.email|first_name|last_name|unsubscribed|created_at, contact.properties.\u003ckey\u003e, events.\u003cevent name\u003e.last_at|first_at|count. Operators: eq, neq, gt, gte, lt, lte, in, not_in, contains, not_contains, starts_with, ends_with, exists, not_exists, is_empty, is_not_empty, and on dates more_than_days_ago and within_last_days (value: whole days). E.g. {\"type\":\"and\",\"rules\":[{\"field\":\"contact.properties.plan\",\"operator\":\"eq\",\"value\":\"pro\"},{\"field\":\"events.user.logged_in.last_at\",\"operator\":\"more_than_days_ago\",\"value\":30}]}.",
+        "required": true
+      },
+      {
+        "name": "segment_id",
+        "type": "string",
+        "description": "A rule segment to compare with."
+      }
+    ],
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "rule": {
+          "description": "A rule: a group {type: and|or, rules: [...]} of tests {field, operator, value?} and nested groups. Fields: contact.email|first_name|last_name|unsubscribed|created_at, contact.properties.\u003ckey\u003e, events.\u003cevent name\u003e.last_at|first_at|count. Operators: eq, neq, gt, gte, lt, lte, in, not_in, contains, not_contains, starts_with, ends_with, exists, not_exists, is_empty, is_not_empty, and on dates more_than_days_ago and within_last_days (value: whole days). E.g. {\"type\":\"and\",\"rules\":[{\"field\":\"contact.properties.plan\",\"operator\":\"eq\",\"value\":\"pro\"},{\"field\":\"events.user.logged_in.last_at\",\"operator\":\"more_than_days_ago\",\"value\":30}]}.",
+          "type": "object"
+        },
+        "segment_id": {
+          "description": "A rule segment to compare with.",
           "type": "string"
         }
       },
       "required": [
-        "id",
-        "name"
+        "rule"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Preview segment"
+    }
+  },
+  {
+    "name": "recount-segment",
+    "title": "Recount segment",
+    "description": "Check every contact against a rule segment's rule now and move the ones that changed, starting their automations (202: the next pass does it; 409 while it is being built) (admins).",
+    "method": "POST",
+    "path": "/segments/{id}/recount",
+    "family": "Segments",
+    "params": [
+      {
+        "name": "id",
+        "type": "string",
+        "description": "The segment id.",
+        "required": true
+      }
+    ],
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "The segment id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Recount segment"
     }
   },
   {
     "name": "remove-segment",
+    "title": "Remove segment",
     "description": "Delete a segment (its contacts are kept).",
     "method": "DELETE",
     "path": "/segments/{id}",
@@ -3209,10 +4199,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Remove segment"
     }
   },
   {
     "name": "list-segment-contacts",
+    "title": "List segment contacts",
     "description": "List a segment's members with their status in it.",
     "method": "GET",
     "path": "/segments/{id}/contacts",
@@ -3287,10 +4285,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List segment contacts"
     }
   },
   {
     "name": "create-topic",
+    "title": "Create topic",
     "description": "Create a topic contacts can subscribe to or opt out of.",
     "method": "POST",
     "path": "/topics",
@@ -3308,11 +4314,13 @@
       },
       {
         "name": "description",
-        "type": "string"
+        "type": "string",
+        "description": "What contacts get from this topic."
       },
       {
         "name": "name",
         "type": "string",
+        "description": "The topic's name, shown on the preferences page.",
         "required": true
       },
       {
@@ -3337,9 +4345,11 @@
           "type": "string"
         },
         "description": {
+          "description": "What contacts get from this topic.",
           "type": "string"
         },
         "name": {
+          "description": "The topic's name, shown on the preferences page.",
           "type": "string"
         },
         "visibility": {
@@ -3356,10 +4366,18 @@
         "default_subscription"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Create topic"
     }
   },
   {
     "name": "list-topics",
+    "title": "List topics",
     "description": "List topics, optionally filtered by search.",
     "method": "GET",
     "path": "/topics",
@@ -3410,10 +4428,18 @@
       },
       "required": [],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List topics"
     }
   },
   {
     "name": "get-topic",
+    "title": "Get topic",
     "description": "Get a topic.",
     "method": "GET",
     "path": "/topics/{id}",
@@ -3438,10 +4464,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get topic"
     }
   },
   {
     "name": "update-topic",
+    "title": "Update topic",
     "description": "Update a topic's name, description or visibility.",
     "method": "PATCH",
     "path": "/topics/{id}",
@@ -3449,7 +4483,8 @@
     "params": [
       {
         "name": "description",
-        "type": "string"
+        "type": "string",
+        "description": "What contacts get from this topic."
       },
       {
         "name": "id",
@@ -3459,7 +4494,8 @@
       },
       {
         "name": "name",
-        "type": "string"
+        "type": "string",
+        "description": "The topic's name."
       },
       {
         "name": "visibility",
@@ -3475,6 +4511,7 @@
       "additionalProperties": false,
       "properties": {
         "description": {
+          "description": "What contacts get from this topic.",
           "type": "string"
         },
         "id": {
@@ -3482,6 +4519,7 @@
           "type": "string"
         },
         "name": {
+          "description": "The topic's name.",
           "type": "string"
         },
         "visibility": {
@@ -3497,10 +4535,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Update topic"
     }
   },
   {
     "name": "remove-topic",
+    "title": "Remove topic",
     "description": "Delete a topic.",
     "method": "DELETE",
     "path": "/topics/{id}",
@@ -3525,10 +4571,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Remove topic"
     }
   },
   {
     "name": "create-broadcast",
+    "title": "Create broadcast",
     "description": "Create a broadcast: a draft (any field may be left out until it is sent) unless send is true, which needs from, subject, a body and recipients.",
     "method": "POST",
     "path": "/broadcasts",
@@ -3551,19 +4605,23 @@
       },
       {
         "name": "from",
-        "type": "string"
+        "type": "string",
+        "description": "Sender, \"Name \u003cuser@your-domain\u003e\": an address on a verified domain or one of your mailboxes."
       },
       {
         "name": "html",
-        "type": "string"
+        "type": "string",
+        "description": "HTML body; may use contact merge tags."
       },
       {
         "name": "name",
-        "type": "string"
+        "type": "string",
+        "description": "Your name for the broadcast (not shown to contacts)."
       },
       {
         "name": "preview_text",
-        "type": "string"
+        "type": "string",
+        "description": "Inbox preview text shown after the subject."
       },
       {
         "name": "reply_to",
@@ -3594,7 +4652,8 @@
       },
       {
         "name": "subject",
-        "type": "string"
+        "type": "string",
+        "description": "Subject line; may use contact merge tags."
       },
       {
         "name": "template_engine",
@@ -3617,7 +4676,8 @@
       },
       {
         "name": "text",
-        "type": "string"
+        "type": "string",
+        "description": "Plain-text body (default: made from html)."
       },
       {
         "name": "topic_id",
@@ -3668,15 +4728,19 @@
           "type": "array"
         },
         "from": {
+          "description": "Sender, \"Name \u003cuser@your-domain\u003e\": an address on a verified domain or one of your mailboxes.",
           "type": "string"
         },
         "html": {
+          "description": "HTML body; may use contact merge tags.",
           "type": "string"
         },
         "name": {
+          "description": "Your name for the broadcast (not shown to contacts).",
           "type": "string"
         },
         "preview_text": {
+          "description": "Inbox preview text shown after the subject.",
           "type": "string"
         },
         "reply_to": {
@@ -3706,6 +4770,7 @@
           "type": "boolean"
         },
         "subject": {
+          "description": "Subject line; may use contact merge tags.",
           "type": "string"
         },
         "template_engine": {
@@ -3725,6 +4790,7 @@
           "type": "string"
         },
         "text": {
+          "description": "Plain-text body (default: made from html).",
           "type": "string"
         },
         "topic_id": {
@@ -3754,10 +4820,18 @@
       },
       "required": [],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Create broadcast"
     }
   },
   {
     "name": "list-broadcasts",
+    "title": "List broadcasts",
     "description": "List broadcasts, optionally filtered by status, segment or search.",
     "method": "GET",
     "path": "/broadcasts",
@@ -3785,11 +4859,13 @@
       },
       {
         "name": "segment_id",
-        "type": "string"
+        "type": "string",
+        "description": "Only broadcasts sent to this segment."
       },
       {
         "name": "status",
-        "type": "string"
+        "type": "string",
+        "description": "Only broadcasts in this state, e.g. draft, scheduled, sent, canceled or failed."
       }
     ],
     "input_schema": {
@@ -3814,18 +4890,28 @@
           "type": "string"
         },
         "segment_id": {
+          "description": "Only broadcasts sent to this segment.",
           "type": "string"
         },
         "status": {
+          "description": "Only broadcasts in this state, e.g. draft, scheduled, sent, canceled or failed.",
           "type": "string"
         }
       },
       "required": [],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List broadcasts"
     }
   },
   {
     "name": "get-broadcast",
+    "title": "Get broadcast",
     "description": "Get a broadcast, with updated_at (send it as expected_updated_at on update), warnings (segments or topic it names that were deleted; it cannot be sent until they are removed) and unknown_merge_tags (tags in the subject or preview text that would be sent as typed).",
     "method": "GET",
     "path": "/broadcasts/{id}",
@@ -3850,10 +4936,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get broadcast"
     }
   },
   {
     "name": "update-broadcast",
+    "title": "Update broadcast",
     "description": "Update a draft or scheduled broadcast (only the name once it is sending). Answers with the new updated_at, version_number, warnings and unknown_merge_tags. A deleted segment or topic is kept and listed in warnings; a scheduled broadcast refuses an update that adds one (422).",
     "method": "PATCH",
     "path": "/broadcasts/{id}",
@@ -3881,11 +4975,13 @@
       },
       {
         "name": "from",
-        "type": "string"
+        "type": "string",
+        "description": "Sender, \"Name \u003cuser@your-domain\u003e\": an address on a verified domain or one of your mailboxes."
       },
       {
         "name": "html",
-        "type": "string"
+        "type": "string",
+        "description": "HTML body; may use contact merge tags."
       },
       {
         "name": "id",
@@ -3895,11 +4991,13 @@
       },
       {
         "name": "name",
-        "type": "string"
+        "type": "string",
+        "description": "Your name for the broadcast (not shown to contacts)."
       },
       {
         "name": "preview_text",
-        "type": "string"
+        "type": "string",
+        "description": "Inbox preview text shown after the subject."
       },
       {
         "name": "reply_to",
@@ -3920,7 +5018,8 @@
       },
       {
         "name": "subject",
-        "type": "string"
+        "type": "string",
+        "description": "Subject line; may use contact merge tags."
       },
       {
         "name": "template_engine",
@@ -3943,7 +5042,8 @@
       },
       {
         "name": "text",
-        "type": "string"
+        "type": "string",
+        "description": "Plain-text body (default: made from html)."
       },
       {
         "name": "topic_id",
@@ -3998,9 +5098,11 @@
           "type": "string"
         },
         "from": {
+          "description": "Sender, \"Name \u003cuser@your-domain\u003e\": an address on a verified domain or one of your mailboxes.",
           "type": "string"
         },
         "html": {
+          "description": "HTML body; may use contact merge tags.",
           "type": "string"
         },
         "id": {
@@ -4008,9 +5110,11 @@
           "type": "string"
         },
         "name": {
+          "description": "Your name for the broadcast (not shown to contacts).",
           "type": "string"
         },
         "preview_text": {
+          "description": "Inbox preview text shown after the subject.",
           "type": "string"
         },
         "reply_to": {
@@ -4032,6 +5136,7 @@
           "type": "array"
         },
         "subject": {
+          "description": "Subject line; may use contact merge tags.",
           "type": "string"
         },
         "template_engine": {
@@ -4051,6 +5156,7 @@
           "type": "string"
         },
         "text": {
+          "description": "Plain-text body (default: made from html).",
           "type": "string"
         },
         "topic_id": {
@@ -4082,10 +5188,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Update broadcast"
     }
   },
   {
     "name": "send-broadcast",
+    "title": "Send broadcast",
     "description": "Send a draft broadcast now, or schedule it with scheduled_at. Send a scheduled broadcast again with scheduled_at to reschedule it, or with now: true to send it now (it stays scheduled if that is refused). Refused (422) while it names a deleted segment or topic, or has unknown_merge_tags.",
     "method": "POST",
     "path": "/broadcasts/{id}/send",
@@ -4128,10 +5242,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Send broadcast"
     }
   },
   {
     "name": "cancel-broadcast",
+    "title": "Cancel broadcast",
     "description": "Cancel a scheduled (back to draft) or sending broadcast.",
     "method": "POST",
     "path": "/broadcasts/{id}/cancel",
@@ -4156,10 +5278,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Cancel broadcast"
     }
   },
   {
     "name": "pause-broadcast",
+    "title": "Pause broadcast",
     "description": "Pause a sending broadcast after the batch in flight; it resumes from the next recipient.",
     "method": "POST",
     "path": "/broadcasts/{id}/pause",
@@ -4184,10 +5314,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Pause broadcast"
     }
   },
   {
     "name": "resume-broadcast",
+    "title": "Resume broadcast",
     "description": "Resume a paused broadcast from the next recipient. A broadcast whose Except segment or topic was deleted is paused by the system and resumes only with remove_deleted (422 audience_deleted otherwise).",
     "method": "POST",
     "path": "/broadcasts/{id}/resume",
@@ -4225,10 +5363,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Resume broadcast"
     }
   },
   {
     "name": "continue-broadcast",
+    "title": "Continue broadcast",
     "description": "Continue a broadcast that stopped part way (canceled while sending, or failed for insufficient_credits or send_error): it sends only to the contacts of its audience it has not emailed yet. A deleted Except segment or topic must be listed in remove_deleted (422 audience_deleted otherwise).",
     "method": "POST",
     "path": "/broadcasts/{id}/continue",
@@ -4266,10 +5412,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Continue broadcast"
     }
   },
   {
     "name": "duplicate-broadcast",
+    "title": "Duplicate broadcast",
     "description": "Copy a broadcast as a new draft. The copy goes to everyone in its audience again; to reach only the rest of one that stopped part way, continue it instead.",
     "method": "POST",
     "path": "/broadcasts/{id}/duplicate",
@@ -4294,10 +5448,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Duplicate broadcast"
     }
   },
   {
     "name": "remove-broadcast",
+    "title": "Remove broadcast",
     "description": "Delete a draft or scheduled broadcast.",
     "method": "DELETE",
     "path": "/broadcasts/{id}",
@@ -4322,10 +5484,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Remove broadcast"
     }
   },
   {
     "name": "estimate-broadcast",
+    "title": "Estimate broadcast",
     "description": "Count the contacts an audience reaches now (before suppressions), and how many are skipped as invalid. Deleted segments or topic are listed in warnings.",
     "method": "POST",
     "path": "/broadcasts/estimate",
@@ -4399,15 +5569,28 @@
       },
       "required": [],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Estimate broadcast"
     }
   },
   {
     "name": "send-test-broadcast",
-    "description": "Send a test of a broadcast to 1 to 5 addresses (subject marked [Test]; not counted as a send). It needs from, subject and a body.",
+    "title": "Send test broadcast",
+    "description": "Send a test of a broadcast to 1 to 5 of your own addresses (subject marked [Test]; not counted as a send), to check it before send-broadcast. It needs from, subject and a body.",
     "method": "POST",
     "path": "/broadcasts/{id}/test",
     "family": "Broadcasts",
     "params": [
+      {
+        "name": "contact_id",
+        "type": "string",
+        "description": "A contact of the broadcast's audience (id or email) to personalize the test with; sample values when omitted."
+      },
       {
         "name": "id",
         "type": "string",
@@ -4425,6 +5608,10 @@
     "input_schema": {
       "additionalProperties": false,
       "properties": {
+        "contact_id": {
+          "description": "A contact of the broadcast's audience (id or email) to personalize the test with; sample values when omitted.",
+          "type": "string"
+        },
         "id": {
           "description": "The broadcast id.",
           "type": "string"
@@ -4442,10 +5629,18 @@
         "to"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Send test broadcast"
     }
   },
   {
     "name": "get-broadcast-stats",
+    "title": "Get broadcast stats",
     "description": "Get a broadcast's numbers: recipients, sent, delivered, opens, clicks, bounces, complaints, unsubscribes and rates.",
     "method": "GET",
     "path": "/broadcasts/{id}/stats",
@@ -4470,10 +5665,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get broadcast stats"
     }
   },
   {
     "name": "list-broadcast-recipients",
+    "title": "List broadcast recipients",
     "description": "List a broadcast's recipients for one event type, optionally filtered by email or bounce type.",
     "method": "GET",
     "path": "/broadcasts/{id}/recipients",
@@ -4586,10 +5789,18 @@
         "type"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List broadcast recipients"
     }
   },
   {
     "name": "list-broadcast-clicked-links",
+    "title": "List broadcast clicked links",
     "description": "List the links clicked in a broadcast, most clicked first, with total and unique clicks.",
     "method": "GET",
     "path": "/broadcasts/{id}/clicked-links",
@@ -4643,10 +5854,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List broadcast clicked links"
     }
   },
   {
     "name": "list-broadcast-versions",
+    "title": "List broadcast versions",
     "description": "List a broadcast's saved versions (one per save), newest first.",
     "method": "GET",
     "path": "/broadcasts/{id}/versions",
@@ -4700,10 +5919,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List broadcast versions"
     }
   },
   {
     "name": "get-broadcast-version",
+    "title": "Get broadcast version",
     "description": "Get one saved version of a broadcast: content, sender and audience.",
     "method": "GET",
     "path": "/broadcasts/{id}/versions/{version}",
@@ -4739,10 +5966,18 @@
         "version"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get broadcast version"
     }
   },
   {
     "name": "update-broadcast-version",
+    "title": "Update broadcast version",
     "description": "Rename or comment a saved broadcast version.",
     "method": "PATCH",
     "path": "/broadcasts/{id}/versions/{version}",
@@ -4750,7 +5985,8 @@
     "params": [
       {
         "name": "comment",
-        "type": "string"
+        "type": "string",
+        "description": "Comment for the version."
       },
       {
         "name": "id",
@@ -4760,7 +5996,8 @@
       },
       {
         "name": "name",
-        "type": "string"
+        "type": "string",
+        "description": "Label for the version."
       },
       {
         "name": "version",
@@ -4773,6 +6010,7 @@
       "additionalProperties": false,
       "properties": {
         "comment": {
+          "description": "Comment for the version.",
           "type": "string"
         },
         "id": {
@@ -4780,6 +6018,7 @@
           "type": "string"
         },
         "name": {
+          "description": "Label for the version.",
           "type": "string"
         },
         "version": {
@@ -4792,10 +6031,18 @@
         "version"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Update broadcast version"
     }
   },
   {
     "name": "restore-broadcast-version",
+    "title": "Restore broadcast version",
     "description": "Copy a saved version back into a draft or scheduled broadcast (saved as a new version; nothing is sent).",
     "method": "POST",
     "path": "/broadcasts/{id}/versions/{version}/restore",
@@ -4831,10 +6078,18 @@
         "version"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Restore broadcast version"
     }
   },
   {
     "name": "create-automation",
+    "title": "Create automation",
     "description": "Create an automation from steps and connections.",
     "method": "POST",
     "path": "/automations",
@@ -4844,13 +6099,19 @@
         "name": "connections",
         "type": "array",
         "items": "object",
-        "description": "Connections between steps, [{from, to, ...}].",
+        "description": "Connections between steps.",
         "required": true
       },
       {
         "name": "name",
         "type": "string",
+        "description": "The automation's name.",
         "required": true
+      },
+      {
+        "name": "settings",
+        "type": "object",
+        "description": "Settings, merged into the current ones (snake_case, as the API takes them). exit_when is the exit rule: {\"rule\": a condition on contact fields only, e.g. {\"field\": \"contact.properties.plan_status\", \"operator\": \"eq\", \"value\": \"active\"} (a missing property matches neq, not_in, not_contains and is_empty, so test for the goal value), \"events\": up to 5 event names, e.g. [\"plan_subscribed\"]}; a contact in the flow who matches the rule or sends one of the events leaves it at once (end_reason exit_rule), runs already in the flow included, and the event that started a run never ends it; null removes it. Also reentry (once | every_time), exit_on_reply, timezone, send_window."
       },
       {
         "name": "status",
@@ -4865,7 +6126,7 @@
         "name": "steps",
         "type": "array",
         "items": "object",
-        "description": "Steps as the API takes them (snake_case configs).",
+        "description": "The workflow's steps: exactly one trigger, then the steps it leads to.",
         "required": true
       }
     ],
@@ -4873,14 +6134,49 @@
       "additionalProperties": false,
       "properties": {
         "connections": {
-          "description": "Connections between steps, [{from, to, ...}].",
+          "description": "Connections between steps.",
           "items": {
+            "properties": {
+              "branch_id": {
+                "description": "With type branch: the branch it follows.",
+                "type": "string"
+              },
+              "from": {
+                "description": "The key of the step it leaves.",
+                "type": "string"
+              },
+              "to": {
+                "description": "The key of the step it leads to.",
+                "type": "string"
+              },
+              "type": {
+                "description": "Which way out of the from step (default: default).",
+                "enum": [
+                  "default",
+                  "condition_met",
+                  "condition_not_met",
+                  "timeout",
+                  "event_received",
+                  "branch"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
             "type": "object"
           },
           "type": "array"
         },
         "name": {
+          "description": "The automation's name.",
           "type": "string"
+        },
+        "settings": {
+          "description": "Settings, merged into the current ones (snake_case, as the API takes them). exit_when is the exit rule: {\"rule\": a condition on contact fields only, e.g. {\"field\": \"contact.properties.plan_status\", \"operator\": \"eq\", \"value\": \"active\"} (a missing property matches neq, not_in, not_contains and is_empty, so test for the goal value), \"events\": up to 5 event names, e.g. [\"plan_subscribed\"]}; a contact in the flow who matches the rule or sends one of the events leaves it at once (end_reason exit_rule), runs already in the flow included, and the event that started a run never ends it; null removes it. Also reentry (once | every_time), exit_on_reply, timezone, send_window.",
+          "type": "object"
         },
         "status": {
           "description": "Automation status.",
@@ -4891,8 +6187,41 @@
           "type": "string"
         },
         "steps": {
-          "description": "Steps as the API takes them (snake_case configs).",
+          "description": "The workflow's steps: exactly one trigger, then the steps it leads to.",
           "items": {
+            "properties": {
+              "config": {
+                "description": "The step's settings, snake_case, as the API takes them (get-automation-template shows complete examples).",
+                "type": "object"
+              },
+              "key": {
+                "description": "Your id for the step, a to z, 0 to 9 and _ (at most 64), used by connections.",
+                "type": "string"
+              },
+              "type": {
+                "description": "The step type.",
+                "enum": [
+                  "trigger",
+                  "send_email",
+                  "delay",
+                  "wait_for_event",
+                  "condition",
+                  "contact_update",
+                  "contact_delete",
+                  "add_to_segment",
+                  "remove_from_segment",
+                  "branch",
+                  "webhook",
+                  "exit",
+                  "app_action"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "type"
+            ],
             "type": "object"
           },
           "type": "array"
@@ -4904,10 +6233,18 @@
         "connections"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Create automation"
     }
   },
   {
     "name": "list-automations",
+    "title": "List automations",
     "description": "List automations.",
     "method": "GET",
     "path": "/automations",
@@ -4957,10 +6294,18 @@
       },
       "required": [],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List automations"
     }
   },
   {
     "name": "import-automation-http-step",
+    "title": "Import automation HTTP step",
     "description": "Turn a curl command or a copied n8n HTTP Request node into the config of an HTTP request (webhook) step, with warnings to check. Only parses: nothing is called or saved.",
     "method": "POST",
     "path": "/automations/http/import",
@@ -5000,10 +6345,18 @@
       },
       "required": [],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Import automation HTTP step"
     }
   },
   {
     "name": "get-automation",
+    "title": "Get automation",
     "description": "Get an automation with its steps.",
     "method": "GET",
     "path": "/automations/{id}",
@@ -5028,11 +6381,19 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get automation"
     }
   },
   {
     "name": "update-automation",
-    "description": "Update an automation's name, status, steps or connections.",
+    "title": "Update automation",
+    "description": "Update an automation's name, status, steps, connections or settings (such as its exit rule).",
     "method": "PATCH",
     "path": "/automations/{id}",
     "family": "Automations",
@@ -5041,7 +6402,7 @@
         "name": "connections",
         "type": "array",
         "items": "object",
-        "description": "Connections between steps, [{from, to, ...}]."
+        "description": "Connections between steps."
       },
       {
         "name": "id",
@@ -5051,7 +6412,13 @@
       },
       {
         "name": "name",
-        "type": "string"
+        "type": "string",
+        "description": "The automation's name."
+      },
+      {
+        "name": "settings",
+        "type": "object",
+        "description": "Settings, merged into the current ones (snake_case, as the API takes them). exit_when is the exit rule: {\"rule\": a condition on contact fields only, e.g. {\"field\": \"contact.properties.plan_status\", \"operator\": \"eq\", \"value\": \"active\"} (a missing property matches neq, not_in, not_contains and is_empty, so test for the goal value), \"events\": up to 5 event names, e.g. [\"plan_subscribed\"]}; a contact in the flow who matches the rule or sends one of the events leaves it at once (end_reason exit_rule), runs already in the flow included, and the event that started a run never ends it; null removes it. Also reentry (once | every_time), exit_on_reply, timezone, send_window."
       },
       {
         "name": "status",
@@ -5066,15 +6433,45 @@
         "name": "steps",
         "type": "array",
         "items": "object",
-        "description": "Steps as the API takes them (snake_case configs)."
+        "description": "The workflow's steps: exactly one trigger, then the steps it leads to."
       }
     ],
     "input_schema": {
       "additionalProperties": false,
       "properties": {
         "connections": {
-          "description": "Connections between steps, [{from, to, ...}].",
+          "description": "Connections between steps.",
           "items": {
+            "properties": {
+              "branch_id": {
+                "description": "With type branch: the branch it follows.",
+                "type": "string"
+              },
+              "from": {
+                "description": "The key of the step it leaves.",
+                "type": "string"
+              },
+              "to": {
+                "description": "The key of the step it leads to.",
+                "type": "string"
+              },
+              "type": {
+                "description": "Which way out of the from step (default: default).",
+                "enum": [
+                  "default",
+                  "condition_met",
+                  "condition_not_met",
+                  "timeout",
+                  "event_received",
+                  "branch"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
             "type": "object"
           },
           "type": "array"
@@ -5084,7 +6481,12 @@
           "type": "string"
         },
         "name": {
+          "description": "The automation's name.",
           "type": "string"
+        },
+        "settings": {
+          "description": "Settings, merged into the current ones (snake_case, as the API takes them). exit_when is the exit rule: {\"rule\": a condition on contact fields only, e.g. {\"field\": \"contact.properties.plan_status\", \"operator\": \"eq\", \"value\": \"active\"} (a missing property matches neq, not_in, not_contains and is_empty, so test for the goal value), \"events\": up to 5 event names, e.g. [\"plan_subscribed\"]}; a contact in the flow who matches the rule or sends one of the events leaves it at once (end_reason exit_rule), runs already in the flow included, and the event that started a run never ends it; null removes it. Also reentry (once | every_time), exit_on_reply, timezone, send_window.",
+          "type": "object"
         },
         "status": {
           "description": "Automation status.",
@@ -5095,8 +6497,41 @@
           "type": "string"
         },
         "steps": {
-          "description": "Steps as the API takes them (snake_case configs).",
+          "description": "The workflow's steps: exactly one trigger, then the steps it leads to.",
           "items": {
+            "properties": {
+              "config": {
+                "description": "The step's settings, snake_case, as the API takes them (get-automation-template shows complete examples).",
+                "type": "object"
+              },
+              "key": {
+                "description": "Your id for the step, a to z, 0 to 9 and _ (at most 64), used by connections.",
+                "type": "string"
+              },
+              "type": {
+                "description": "The step type.",
+                "enum": [
+                  "trigger",
+                  "send_email",
+                  "delay",
+                  "wait_for_event",
+                  "condition",
+                  "contact_update",
+                  "contact_delete",
+                  "add_to_segment",
+                  "remove_from_segment",
+                  "branch",
+                  "webhook",
+                  "exit",
+                  "app_action"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "type"
+            ],
             "type": "object"
           },
           "type": "array"
@@ -5106,10 +6541,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Update automation"
     }
   },
   {
     "name": "duplicate-automation",
+    "title": "Duplicate automation",
     "description": "Copy an automation.",
     "method": "POST",
     "path": "/automations/{id}/duplicate",
@@ -5134,15 +6577,28 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Duplicate automation"
     }
   },
   {
     "name": "stop-automation",
-    "description": "Stop an automation and its active runs.",
+    "title": "Stop automation",
+    "description": "Stop an automation: no new runs start, and runs in progress finish unless cancel_running is true.",
     "method": "POST",
     "path": "/automations/{id}/stop",
     "family": "Automations",
     "params": [
+      {
+        "name": "cancel_running",
+        "type": "boolean",
+        "description": "Also cancel the runs in progress (default false: they finish)."
+      },
       {
         "name": "id",
         "type": "string",
@@ -5153,6 +6609,10 @@
     "input_schema": {
       "additionalProperties": false,
       "properties": {
+        "cancel_running": {
+          "description": "Also cancel the runs in progress (default false: they finish).",
+          "type": "boolean"
+        },
         "id": {
           "description": "The automation id.",
           "type": "string"
@@ -5162,10 +6622,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Stop automation"
     }
   },
   {
     "name": "remove-automation",
+    "title": "Remove automation",
     "description": "Delete an automation.",
     "method": "DELETE",
     "path": "/automations/{id}",
@@ -5190,10 +6658,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Remove automation"
     }
   },
   {
     "name": "list-automation-runs",
+    "title": "List automation runs",
     "description": "List an automation's runs.",
     "method": "GET",
     "path": "/automations/{id}/runs",
@@ -5217,7 +6693,8 @@
       },
       {
         "name": "status",
-        "type": "string"
+        "type": "string",
+        "description": "Only runs in this state, e.g. running, completed, failed or cancelled."
       }
     ],
     "input_schema": {
@@ -5238,6 +6715,7 @@
           "type": "integer"
         },
         "status": {
+          "description": "Only runs in this state, e.g. running, completed, failed or cancelled.",
           "type": "string"
         }
       },
@@ -5245,10 +6723,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List automation runs"
     }
   },
   {
     "name": "get-automation-run",
+    "title": "Get automation run",
     "description": "Get one automation run with its steps.",
     "method": "GET",
     "path": "/automations/{id}/runs/{run}",
@@ -5284,10 +6770,18 @@
         "run"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get automation run"
     }
   },
   {
     "name": "test-automation-http",
+    "title": "Test automation HTTP",
     "description": "Send one real test request for an HTTP request (webhook) step config and show the answer (admins).",
     "method": "POST",
     "path": "/automations/http/test",
@@ -5357,10 +6851,18 @@
         "config"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Test automation HTTP"
     }
   },
   {
     "name": "get-automation-signing-secret",
+    "title": "Get automation signing secret",
     "description": "Get the secret that signs workflow HTTP requests (webhook-signature header), to verify them (admins).",
     "method": "GET",
     "path": "/automations/signing-secret",
@@ -5371,10 +6873,18 @@
       "properties": {},
       "required": [],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get automation signing secret"
     }
   },
   {
     "name": "rotate-automation-signing-secret",
+    "title": "Rotate automation signing secret",
     "description": "Replace the secret that signs workflow HTTP requests (admins).",
     "method": "POST",
     "path": "/automations/signing-secret/rotate",
@@ -5385,10 +6895,18 @@
       "properties": {},
       "required": [],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Rotate automation signing secret"
     }
   },
   {
     "name": "list-automation-templates",
+    "title": "List automation templates",
     "description": "List the ready-made workflow templates: slug, kind, events, emails and how many of your automations use each.",
     "method": "GET",
     "path": "/automation-templates",
@@ -5436,10 +6954,18 @@
       },
       "required": [],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List automation templates"
     }
   },
   {
     "name": "get-automation-template",
+    "title": "Get automation template",
     "description": "Get a workflow template: its steps, emails (filled with your brand), events (and whether your team has them) and the params setup takes.",
     "method": "GET",
     "path": "/automation-templates/{slug}",
@@ -5464,10 +6990,18 @@
         "slug"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get automation template"
     }
   },
   {
     "name": "create-automation-from-template",
+    "title": "Create automation from template",
     "description": "Set up a template as a new automation, disabled: creates the missing events, the workflow's emails and the automation in one transaction.",
     "method": "POST",
     "path": "/automations/from-template",
@@ -5479,7 +7013,7 @@
         "description": "Per event ref: {\"mode\": \"create\" | \"existing\", \"name\"}. create (the default) uses or creates the template's event; existing maps the ref to an event your app already sends."
       },
       {
-        "name": "idempotencyKey",
+        "name": "idempotency_key",
         "type": "string",
         "description": "Idempotency-Key header: a retry with the same key returns the first answer instead of a second automation."
       },
@@ -5523,7 +7057,7 @@
           "description": "Per event ref: {\"mode\": \"create\" | \"existing\", \"name\"}. create (the default) uses or creates the template's event; existing maps the ref to an event your app already sends.",
           "type": "object"
         },
-        "idempotencyKey": {
+        "idempotency_key": {
           "description": "Idempotency-Key header: a retry with the same key returns the first answer instead of a second automation.",
           "type": "string"
         },
@@ -5557,10 +7091,18 @@
         "sender"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Create automation from template"
     }
   },
   {
     "name": "send-event",
+    "title": "Send event",
     "description": "Send an event for a contact, triggering automations that listen for it.",
     "method": "POST",
     "path": "/events/send",
@@ -5568,17 +7110,24 @@
     "params": [
       {
         "name": "contact_id",
-        "type": "string"
+        "type": "string",
+        "description": "The contact id (not an email: use email)."
       },
       {
         "name": "email",
-        "type": "string"
+        "type": "string",
+        "description": "The contact's email address (or contact_id)."
       },
       {
         "name": "event",
         "type": "string",
         "description": "Event name.",
         "required": true
+      },
+      {
+        "name": "occurred_at",
+        "type": "string",
+        "description": "When it happened (RFC 3339, within the last 7 days; default now). Segment rules read it; automations still start now. For older history use import-events."
       },
       {
         "name": "payload",
@@ -5590,13 +7139,19 @@
       "additionalProperties": false,
       "properties": {
         "contact_id": {
+          "description": "The contact id (not an email: use email).",
           "type": "string"
         },
         "email": {
+          "description": "The contact's email address (or contact_id).",
           "type": "string"
         },
         "event": {
           "description": "Event name.",
+          "type": "string"
+        },
+        "occurred_at": {
+          "description": "When it happened (RFC 3339, within the last 7 days; default now). Segment rules read it; automations still start now. For older history use import-events.",
           "type": "string"
         },
         "payload": {
@@ -5608,10 +7163,89 @@
         "event"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Send event"
+    }
+  },
+  {
+    "name": "import-events",
+    "title": "Import events",
+    "description": "Load the history of events that happened before you sent them (last time, first time, count per contact and event), for segment rules. Starts no automation and creates no contact: unknown contacts are listed in skipped (admins).",
+    "method": "POST",
+    "path": "/events/import",
+    "family": "Events",
+    "params": [
+      {
+        "name": "events",
+        "type": "array",
+        "items": "object",
+        "description": "1 to 1000 items, [{event, email | contact_id, last_at, first_at?, count?}]: last_at and first_at an RFC 3339 time or YYYY-MM-DD, first_at \u003c= last_at \u003c= now; count a whole number \u003e= 1 (default 1). A later item for the same contact and event wins.",
+        "required": true
+      }
+    ],
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "events": {
+          "description": "1 to 1000 items, [{event, email | contact_id, last_at, first_at?, count?}]: last_at and first_at an RFC 3339 time or YYYY-MM-DD, first_at \u003c= last_at \u003c= now; count a whole number \u003e= 1 (default 1). A later item for the same contact and event wins.",
+          "items": {
+            "properties": {
+              "contact_id": {
+                "description": "The contact id (not an email: use email).",
+                "type": "string"
+              },
+              "count": {
+                "description": "How many times it happened (default 1).",
+                "minimum": 1,
+                "type": "integer"
+              },
+              "email": {
+                "description": "The contact's email address (or contact_id).",
+                "type": "string"
+              },
+              "event": {
+                "description": "Event name.",
+                "type": "string"
+              },
+              "first_at": {
+                "description": "The first time it happened (default last_at).",
+                "type": "string"
+              },
+              "last_at": {
+                "description": "The last time it happened (RFC 3339 or YYYY-MM-DD).",
+                "type": "string"
+              }
+            },
+            "required": [
+              "event",
+              "last_at"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "events"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Import events"
     }
   },
   {
     "name": "create-event",
+    "title": "Create event",
     "description": "Define an event with an optional payload schema.",
     "method": "POST",
     "path": "/events",
@@ -5620,22 +7254,24 @@
       {
         "name": "name",
         "type": "string",
+        "description": "Event name: letters, digits, _ . : and - (at most 100).",
         "required": true
       },
       {
         "name": "schema",
         "type": "object",
-        "description": "Payload schema."
+        "description": "Payload schema: a flat object of field name to type (string, number, boolean or date), e.g. {\"plan\": \"string\", \"seats\": \"number\"}. Not a JSON Schema."
       }
     ],
     "input_schema": {
       "additionalProperties": false,
       "properties": {
         "name": {
+          "description": "Event name: letters, digits, _ . : and - (at most 100).",
           "type": "string"
         },
         "schema": {
-          "description": "Payload schema.",
+          "description": "Payload schema: a flat object of field name to type (string, number, boolean or date), e.g. {\"plan\": \"string\", \"seats\": \"number\"}. Not a JSON Schema.",
           "type": "object"
         }
       },
@@ -5643,10 +7279,18 @@
         "name"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Create event"
     }
   },
   {
     "name": "list-events",
+    "title": "List events",
     "description": "List defined events.",
     "method": "GET",
     "path": "/events",
@@ -5679,10 +7323,18 @@
       },
       "required": [],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List events"
     }
   },
   {
     "name": "get-event",
+    "title": "Get event",
     "description": "Get a defined event.",
     "method": "GET",
     "path": "/events/{id}",
@@ -5707,11 +7359,19 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get event"
     }
   },
   {
     "name": "update-event",
-    "description": "Update an event's payload schema.",
+    "title": "Update event",
+    "description": "Update an event's payload schema, or remove it with schema null.",
     "method": "PATCH",
     "path": "/events/{id}",
     "family": "Events",
@@ -5725,8 +7385,8 @@
       {
         "name": "schema",
         "type": "object",
-        "description": "Payload schema.",
-        "required": true
+        "description": "Payload schema: a flat object of field name to type (string, number, boolean or date), e.g. {\"plan\": \"string\", \"seats\": \"number\"}. Not a JSON Schema. null removes the schema.",
+        "nullable": true
       }
     ],
     "input_schema": {
@@ -5737,19 +7397,29 @@
           "type": "string"
         },
         "schema": {
-          "description": "Payload schema.",
-          "type": "object"
+          "description": "Payload schema: a flat object of field name to type (string, number, boolean or date), e.g. {\"plan\": \"string\", \"seats\": \"number\"}. Not a JSON Schema. null removes the schema.",
+          "type": [
+            "object",
+            "null"
+          ]
         }
       },
       "required": [
-        "id",
-        "schema"
+        "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Update event"
     }
   },
   {
     "name": "remove-event",
+    "title": "Remove event",
     "description": "Delete a defined event.",
     "method": "DELETE",
     "path": "/events/{id}",
@@ -5774,10 +7444,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Remove event"
     }
   },
   {
     "name": "create-domain",
+    "title": "Create domain",
     "description": "Add a sending domain, optionally also receiving, and get the DNS records to publish.",
     "method": "POST",
     "path": "/domains",
@@ -5796,6 +7474,7 @@
       {
         "name": "name",
         "type": "string",
+        "description": "The domain, e.g. mail.example.com.",
         "required": true
       },
       {
@@ -5810,7 +7489,8 @@
       },
       {
         "name": "region",
-        "type": "string"
+        "type": "string",
+        "description": "Sending region (default: the closest)."
       },
       {
         "name": "tracking_subdomain",
@@ -5830,6 +7510,7 @@
           "type": "string"
         },
         "name": {
+          "description": "The domain, e.g. mail.example.com.",
           "type": "string"
         },
         "open_tracking": {
@@ -5841,6 +7522,7 @@
           "type": "boolean"
         },
         "region": {
+          "description": "Sending region (default: the closest).",
           "type": "string"
         },
         "tracking_subdomain": {
@@ -5852,11 +7534,19 @@
         "name"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Create domain"
     }
   },
   {
     "name": "list-domains",
-    "description": "List domains.",
+    "title": "List domains",
+    "description": "List your sending domains with their status. A new account may have none: one of your mailboxes (list-mailboxes), a free mailbox included, can send without a domain.",
     "method": "GET",
     "path": "/domains",
     "family": "Domains",
@@ -5897,10 +7587,18 @@
       },
       "required": [],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List domains"
     }
   },
   {
     "name": "get-domain",
+    "title": "Get domain",
     "description": "Get a domain with its DNS records and status.",
     "method": "GET",
     "path": "/domains/{id}",
@@ -5925,10 +7623,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get domain"
     }
   },
   {
     "name": "update-domain",
+    "title": "Update domain",
     "description": "Update a domain's open/click tracking, tracking subdomain, TLS policy or receiving.",
     "method": "PATCH",
     "path": "/domains/{id}",
@@ -6006,10 +7712,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Update domain"
     }
   },
   {
     "name": "verify-domain",
+    "title": "Verify domain",
     "description": "Check a domain's DNS records now.",
     "method": "POST",
     "path": "/domains/{id}/verify",
@@ -6034,10 +7748,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Verify domain"
     }
   },
   {
     "name": "remove-domain",
+    "title": "Remove domain",
     "description": "Delete a domain.",
     "method": "DELETE",
     "path": "/domains/{id}",
@@ -6062,10 +7784,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Remove domain"
     }
   },
   {
     "name": "create-api-key",
+    "title": "Create API key",
     "description": "Create an API key (the token is shown once).",
     "method": "POST",
     "path": "/api-keys",
@@ -6079,6 +7809,7 @@
       {
         "name": "name",
         "type": "string",
+        "description": "Your name for the key.",
         "required": true
       },
       {
@@ -6088,7 +7819,7 @@
           "full_access",
           "sending_access"
         ],
-        "description": "Key scope."
+        "description": "full_access: every tool and endpoint; sending_access: only sending email."
       }
     ],
     "input_schema": {
@@ -6099,10 +7830,11 @@
           "type": "string"
         },
         "name": {
+          "description": "Your name for the key.",
           "type": "string"
         },
         "permission": {
-          "description": "Key scope.",
+          "description": "full_access: every tool and endpoint; sending_access: only sending email.",
           "enum": [
             "full_access",
             "sending_access"
@@ -6114,10 +7846,18 @@
         "name"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Create API key"
     }
   },
   {
     "name": "list-api-keys",
+    "title": "List API keys",
     "description": "List active API keys.",
     "method": "GET",
     "path": "/api-keys",
@@ -6159,10 +7899,18 @@
       },
       "required": [],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List API keys"
     }
   },
   {
     "name": "get-api-key",
+    "title": "Get API key",
     "description": "Get an API key with its recent usage.",
     "method": "GET",
     "path": "/api-keys/{id}",
@@ -6187,10 +7935,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get API key"
     }
   },
   {
     "name": "update-api-key",
+    "title": "Update API key",
     "description": "Rename an API key.",
     "method": "PATCH",
     "path": "/api-keys/{id}",
@@ -6205,6 +7961,7 @@
       {
         "name": "name",
         "type": "string",
+        "description": "The new name.",
         "required": true
       }
     ],
@@ -6216,6 +7973,7 @@
           "type": "string"
         },
         "name": {
+          "description": "The new name.",
           "type": "string"
         }
       },
@@ -6224,10 +7982,18 @@
         "name"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Update API key"
     }
   },
   {
     "name": "remove-api-key",
+    "title": "Remove API key",
     "description": "Revoke an API key.",
     "method": "DELETE",
     "path": "/api-keys/{id}",
@@ -6252,10 +8018,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Remove API key"
     }
   },
   {
     "name": "create-webhook",
+    "title": "Create webhook",
     "description": "Create a webhook endpoint for the given events (the signing secret is returned).",
     "method": "POST",
     "path": "/webhooks",
@@ -6277,7 +8051,7 @@
       {
         "name": "format",
         "type": "string",
-        "description": "Payload format (default sendio)."
+        "description": "Payload format: sendio (default) or the format of another provider you migrate from, e.g. resend."
       },
       {
         "name": "headers",
@@ -6297,13 +8071,17 @@
           "items": {
             "type": "string"
           },
+          "minItems": 1,
           "type": "array"
         },
         "format": {
-          "description": "Payload format (default sendio).",
+          "description": "Payload format: sendio (default) or the format of another provider you migrate from, e.g. resend.",
           "type": "string"
         },
         "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
           "description": "Extra request headers, {name: value}.",
           "type": "object"
         }
@@ -6313,10 +8091,18 @@
         "events"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Create webhook"
     }
   },
   {
     "name": "list-webhooks",
+    "title": "List webhooks",
     "description": "List webhooks.",
     "method": "GET",
     "path": "/webhooks",
@@ -6358,10 +8144,18 @@
       },
       "required": [],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List webhooks"
     }
   },
   {
     "name": "get-webhook",
+    "title": "Get webhook",
     "description": "Get a webhook with its signing secret.",
     "method": "GET",
     "path": "/webhooks/{id}",
@@ -6386,10 +8180,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get webhook"
     }
   },
   {
     "name": "update-webhook",
+    "title": "Update webhook",
     "description": "Update a webhook's endpoint, events, headers or status.",
     "method": "PATCH",
     "path": "/webhooks/{id}",
@@ -6408,7 +8210,8 @@
       },
       {
         "name": "format",
-        "type": "string"
+        "type": "string",
+        "description": "Payload format: sendio (default) or the format of another provider you migrate from, e.g. resend."
       },
       {
         "name": "headers",
@@ -6443,12 +8246,17 @@
           "items": {
             "type": "string"
           },
+          "minItems": 1,
           "type": "array"
         },
         "format": {
+          "description": "Payload format: sendio (default) or the format of another provider you migrate from, e.g. resend.",
           "type": "string"
         },
         "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
           "description": "Extra request headers, {name: value}.",
           "type": "object"
         },
@@ -6469,10 +8277,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Update webhook"
     }
   },
   {
     "name": "rotate-webhook-signing-secret",
+    "title": "Rotate webhook signing secret",
     "description": "Rotate a webhook's signing secret.",
     "method": "POST",
     "path": "/webhooks/{id}/signing-secret/rotate",
@@ -6497,10 +8313,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Rotate webhook signing secret"
     }
   },
   {
     "name": "remove-webhook",
+    "title": "Remove webhook",
     "description": "Delete a webhook.",
     "method": "DELETE",
     "path": "/webhooks/{id}",
@@ -6525,10 +8349,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Remove webhook"
     }
   },
   {
     "name": "add-suppression",
+    "title": "Add suppression",
     "description": "Suppress an address so no email is sent to it.",
     "method": "POST",
     "path": "/suppressions",
@@ -6536,11 +8368,13 @@
     "params": [
       {
         "name": "comment",
-        "type": "string"
+        "type": "string",
+        "description": "Why, for your own records."
       },
       {
         "name": "email",
         "type": "string",
+        "description": "The address to suppress.",
         "required": true
       },
       {
@@ -6566,9 +8400,11 @@
       "additionalProperties": false,
       "properties": {
         "comment": {
+          "description": "Why, for your own records.",
           "type": "string"
         },
         "email": {
+          "description": "The address to suppress.",
           "type": "string"
         },
         "expires_at": {
@@ -6592,10 +8428,18 @@
         "email"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Add suppression"
     }
   },
   {
     "name": "list-suppressions",
+    "title": "List suppressions",
     "description": "List suppressed addresses.",
     "method": "GET",
     "path": "/suppressions",
@@ -6655,10 +8499,18 @@
       },
       "required": [],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List suppressions"
     }
   },
   {
     "name": "get-suppression",
+    "title": "Get suppression",
     "description": "Get a suppression.",
     "method": "GET",
     "path": "/suppressions/{id}",
@@ -6683,10 +8535,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get suppression"
     }
   },
   {
     "name": "remove-suppression",
+    "title": "Remove suppression",
     "description": "Remove a suppression so the address can receive email again.",
     "method": "DELETE",
     "path": "/suppressions/{id}",
@@ -6711,11 +8571,19 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Remove suppression"
     }
   },
   {
     "name": "list-logs",
-    "description": "List API request logs, newest first.",
+    "title": "List logs",
+    "description": "List API request logs, newest first, optionally filtered by method, status, path, API key, time range or search.",
     "method": "GET",
     "path": "/logs",
     "family": "Logs",
@@ -6726,14 +8594,49 @@
         "description": "Cursor: return items after this id (the last id of the previous page)."
       },
       {
+        "name": "api_key_id",
+        "type": "string",
+        "description": "Only requests made with this API key (its id)."
+      },
+      {
         "name": "before",
         "type": "string",
         "description": "Cursor: return items before this id."
       },
       {
+        "name": "created_after",
+        "type": "string",
+        "description": "Only requests at or after this ISO 8601 time."
+      },
+      {
+        "name": "created_before",
+        "type": "string",
+        "description": "Only requests before this ISO 8601 time."
+      },
+      {
         "name": "limit",
         "type": "integer",
         "description": "Page size (1 to 100)."
+      },
+      {
+        "name": "method",
+        "type": "string",
+        "description": "Only requests with this HTTP method, e.g. GET or POST."
+      },
+      {
+        "name": "path",
+        "type": "string",
+        "description": "Only requests whose path starts with this, e.g. /emails (matches /emails/{id} too)."
+      },
+      {
+        "name": "search",
+        "type": "string",
+        "description": "Matches the path, method or status code."
+      },
+      {
+        "name": "status",
+        "type": "string",
+        "description": "Only this response status: a code like 404 or a class: 2xx, 4xx or 5xx."
       }
     ],
     "input_schema": {
@@ -6743,8 +8646,20 @@
           "description": "Cursor: return items after this id (the last id of the previous page).",
           "type": "string"
         },
+        "api_key_id": {
+          "description": "Only requests made with this API key (its id).",
+          "type": "string"
+        },
         "before": {
           "description": "Cursor: return items before this id.",
+          "type": "string"
+        },
+        "created_after": {
+          "description": "Only requests at or after this ISO 8601 time.",
+          "type": "string"
+        },
+        "created_before": {
+          "description": "Only requests before this ISO 8601 time.",
           "type": "string"
         },
         "limit": {
@@ -6752,15 +8667,39 @@
           "maximum": 100,
           "minimum": 1,
           "type": "integer"
+        },
+        "method": {
+          "description": "Only requests with this HTTP method, e.g. GET or POST.",
+          "type": "string"
+        },
+        "path": {
+          "description": "Only requests whose path starts with this, e.g. /emails (matches /emails/{id} too).",
+          "type": "string"
+        },
+        "search": {
+          "description": "Matches the path, method or status code.",
+          "type": "string"
+        },
+        "status": {
+          "description": "Only this response status: a code like 404 or a class: 2xx, 4xx or 5xx.",
+          "type": "string"
         }
       },
       "required": [],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List logs"
     }
   },
   {
     "name": "get-log",
-    "description": "Get one API request log: endpoint, method, status and user agent. Request and response bodies are not stored.",
+    "title": "Get log",
+    "description": "Get one API request log: method, path, status, timing and user agent, with the request and response bodies stored with secrets hidden (up to 16 KB each).",
     "method": "GET",
     "path": "/logs/{id}",
     "family": "Logs",
@@ -6784,11 +8723,19 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get log"
     }
   },
   {
     "name": "list-mailboxes",
-    "description": "List mailboxes with their 30-day sending health.",
+    "title": "List mailboxes",
+    "description": "List your mailboxes with their 30-day sending health. Each address here, a free mailbox included, can be the sender (from) of send-email and transactional emails, even with no verified domain.",
     "method": "GET",
     "path": "/mailboxes",
     "family": "Mailboxes",
@@ -6798,10 +8745,18 @@
       "properties": {},
       "required": [],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List mailboxes"
     }
   },
   {
     "name": "create-mailbox",
+    "title": "Create mailbox",
     "description": "Create a mailbox on a verified domain (its IMAP/SMTP password is returned once), or a free mailbox when no domain is given.",
     "method": "POST",
     "path": "/mailboxes",
@@ -6868,49 +8823,18 @@
       },
       "required": [],
       "type": "object"
-    }
-  },
-  {
-    "name": "update-mailbox",
-    "description": "Turn a mailbox's warmup on or off.",
-    "method": "PATCH",
-    "path": "/mailboxes/{id}",
-    "family": "Mailboxes",
-    "params": [
-      {
-        "name": "id",
-        "type": "string",
-        "description": "The mailbox id.",
-        "required": true
-      },
-      {
-        "name": "warmup_enabled",
-        "type": "boolean",
-        "description": "Warm the mailbox up.",
-        "required": true
-      }
-    ],
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "id": {
-          "description": "The mailbox id.",
-          "type": "string"
-        },
-        "warmup_enabled": {
-          "description": "Warm the mailbox up.",
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "id",
-        "warmup_enabled"
-      ],
-      "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Create mailbox"
     }
   },
   {
     "name": "reset-mailbox-password",
+    "title": "Reset mailbox password",
     "description": "Set a new IMAP/SMTP password for a mailbox (shown once; the old one stops working).",
     "method": "POST",
     "path": "/mailboxes/{id}/password",
@@ -6935,10 +8859,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Reset mailbox password"
     }
   },
   {
     "name": "delete-mailbox",
+    "title": "Delete mailbox",
     "description": "Delete a mailbox and its email account (its agent, if any, goes with it).",
     "method": "DELETE",
     "path": "/mailboxes/{id}",
@@ -6963,10 +8895,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Delete mailbox"
     }
   },
   {
     "name": "create-inbox",
+    "title": "Create inbox",
     "description": "Create an agent inbox.",
     "method": "POST",
     "path": "/inboxes",
@@ -6974,43 +8914,59 @@
     "params": [
       {
         "name": "client_id",
-        "type": "string"
+        "type": "string",
+        "description": "Your own id for the inbox: a second create with the same client_id returns the first inbox."
       },
       {
         "name": "display_name",
-        "type": "string"
+        "type": "string",
+        "description": "The sender name."
       },
       {
         "name": "domain",
-        "type": "string"
+        "type": "string",
+        "description": "A verified domain of yours (default: a free mailbox address)."
       },
       {
         "name": "username",
-        "type": "string"
+        "type": "string",
+        "description": "The name before @ (default: generated)."
       }
     ],
     "input_schema": {
       "additionalProperties": false,
       "properties": {
         "client_id": {
+          "description": "Your own id for the inbox: a second create with the same client_id returns the first inbox.",
           "type": "string"
         },
         "display_name": {
+          "description": "The sender name.",
           "type": "string"
         },
         "domain": {
+          "description": "A verified domain of yours (default: a free mailbox address).",
           "type": "string"
         },
         "username": {
+          "description": "The name before @ (default: generated).",
           "type": "string"
         }
       },
       "required": [],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Create inbox"
     }
   },
   {
     "name": "list-inboxes",
+    "title": "List inboxes",
     "description": "List agent inboxes.",
     "method": "GET",
     "path": "/inboxes",
@@ -7021,10 +8977,18 @@
       "properties": {},
       "required": [],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List inboxes"
     }
   },
   {
     "name": "get-inbox",
+    "title": "Get inbox",
     "description": "Get an agent inbox.",
     "method": "GET",
     "path": "/inboxes/{id}",
@@ -7049,10 +9013,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get inbox"
     }
   },
   {
     "name": "delete-inbox",
+    "title": "Delete inbox",
     "description": "Delete an agent inbox. By default a mailbox the inbox created is deleted with it; keep_mailbox turns the agent off and keeps the mailbox.",
     "method": "DELETE",
     "path": "/inboxes/{id}",
@@ -7086,10 +9058,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Delete inbox"
     }
   },
   {
     "name": "list-inbox-threads",
+    "title": "List inbox threads",
     "description": "List an inbox's threads.",
     "method": "GET",
     "path": "/inboxes/{id}/threads",
@@ -7113,7 +9093,8 @@
       },
       {
         "name": "label",
-        "type": "string"
+        "type": "string",
+        "description": "Only threads with this label."
       },
       {
         "name": "q",
@@ -7138,6 +9119,7 @@
           "type": "string"
         },
         "label": {
+          "description": "Only threads with this label.",
           "type": "string"
         },
         "q": {
@@ -7149,10 +9131,18 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List inbox threads"
     }
   },
   {
     "name": "get-inbox-thread",
+    "title": "Get inbox thread",
     "description": "Get a thread with its messages.",
     "method": "GET",
     "path": "/inboxes/{id}/threads/{thread}",
@@ -7188,10 +9178,18 @@
         "thread"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get inbox thread"
     }
   },
   {
     "name": "list-inbox-messages",
+    "title": "List inbox messages",
     "description": "List an inbox's messages.",
     "method": "GET",
     "path": "/inboxes/{id}/messages",
@@ -7216,11 +9214,19 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List inbox messages"
     }
   },
   {
     "name": "send-inbox-message",
-    "description": "Send a new message from an inbox.",
+    "title": "Send inbox message",
+    "description": "Send a new message from an agent inbox, starting a new thread there (replies come back to the inbox). To answer an existing thread use reply-to-thread; to send from your domain without an inbox use send-email.",
     "method": "POST",
     "path": "/inboxes/{id}/messages",
     "family": "Agent inboxes",
@@ -7228,16 +9234,19 @@
       {
         "name": "bcc",
         "type": "array",
-        "items": "string"
+        "items": "string",
+        "description": "Bcc addresses."
       },
       {
         "name": "cc",
         "type": "array",
-        "items": "string"
+        "items": "string",
+        "description": "Cc addresses."
       },
       {
         "name": "html",
-        "type": "string"
+        "type": "string",
+        "description": "HTML body (optional, with or instead of text)."
       },
       {
         "name": "id",
@@ -7248,21 +9257,25 @@
       {
         "name": "labels",
         "type": "array",
-        "items": "string"
+        "items": "string",
+        "description": "Labels for the new thread."
       },
       {
         "name": "subject",
         "type": "string",
+        "description": "Subject line.",
         "required": true
       },
       {
         "name": "text",
-        "type": "string"
+        "type": "string",
+        "description": "Plain-text body."
       },
       {
         "name": "to",
         "type": "array",
         "items": "string",
+        "description": "Recipient addresses.",
         "required": true
       }
     ],
@@ -7270,18 +9283,21 @@
       "additionalProperties": false,
       "properties": {
         "bcc": {
+          "description": "Bcc addresses.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "cc": {
+          "description": "Cc addresses.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "html": {
+          "description": "HTML body (optional, with or instead of text).",
           "type": "string"
         },
         "id": {
@@ -7289,18 +9305,22 @@
           "type": "string"
         },
         "labels": {
+          "description": "Labels for the new thread.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "subject": {
+          "description": "Subject line.",
           "type": "string"
         },
         "text": {
+          "description": "Plain-text body.",
           "type": "string"
         },
         "to": {
+          "description": "Recipient addresses.",
           "items": {
             "type": "string"
           },
@@ -7313,18 +9333,27 @@
         "subject"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Send inbox message"
     }
   },
   {
     "name": "reply-to-thread",
-    "description": "Reply to a thread.",
+    "title": "Reply to thread",
+    "description": "Reply in an existing thread of an agent inbox (to its last sender, or everyone with reply_all), keeping the conversation together. For a new conversation use send-inbox-message.",
     "method": "POST",
     "path": "/inboxes/{id}/threads/{thread}/reply",
     "family": "Agent inboxes",
     "params": [
       {
         "name": "html",
-        "type": "string"
+        "type": "string",
+        "description": "HTML reply (optional, with or instead of text)."
       },
       {
         "name": "id",
@@ -7334,11 +9363,13 @@
       },
       {
         "name": "reply_all",
-        "type": "boolean"
+        "type": "boolean",
+        "description": "Reply to every address of the last message, not only its sender."
       },
       {
         "name": "text",
-        "type": "string"
+        "type": "string",
+        "description": "Plain-text reply."
       },
       {
         "name": "thread",
@@ -7351,6 +9382,7 @@
       "additionalProperties": false,
       "properties": {
         "html": {
+          "description": "HTML reply (optional, with or instead of text).",
           "type": "string"
         },
         "id": {
@@ -7358,9 +9390,11 @@
           "type": "string"
         },
         "reply_all": {
+          "description": "Reply to every address of the last message, not only its sender.",
           "type": "boolean"
         },
         "text": {
+          "description": "Plain-text reply.",
           "type": "string"
         },
         "thread": {
@@ -7373,11 +9407,19 @@
         "thread"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Reply to thread"
     }
   },
   {
     "name": "forward-thread",
-    "description": "Forward a thread.",
+    "title": "Forward thread",
+    "description": "Forward a thread's newest message, quoted, to other addresses.",
     "method": "POST",
     "path": "/inboxes/{id}/threads/{thread}/forward",
     "family": "Agent inboxes",
@@ -7390,7 +9432,8 @@
       },
       {
         "name": "text",
-        "type": "string"
+        "type": "string",
+        "description": "Plain-text note above the forwarded message."
       },
       {
         "name": "thread",
@@ -7402,6 +9445,7 @@
         "name": "to",
         "type": "array",
         "items": "string",
+        "description": "Addresses to forward to.",
         "required": true
       }
     ],
@@ -7413,6 +9457,7 @@
           "type": "string"
         },
         "text": {
+          "description": "Plain-text note above the forwarded message.",
           "type": "string"
         },
         "thread": {
@@ -7420,6 +9465,7 @@
           "type": "string"
         },
         "to": {
+          "description": "Addresses to forward to.",
           "items": {
             "type": "string"
           },
@@ -7432,87 +9478,161 @@
         "to"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Forward thread"
     }
   },
   {
     "name": "update-thread",
+    "title": "Update thread",
     "description": "Mark a thread read or archived, or change its labels.",
     "method": "PATCH",
-    "path": "/inbox/threads/{id}",
+    "path": "/inboxes/{id}/threads/{thread}",
     "family": "Agent inboxes",
     "params": [
       {
         "name": "add_labels",
         "type": "array",
-        "items": "string"
+        "items": "string",
+        "description": "Labels to add."
       },
       {
         "name": "archived",
-        "type": "boolean"
+        "type": "boolean",
+        "description": "Archive (true) or unarchive (false) the thread."
       },
       {
         "name": "id",
+        "type": "string",
+        "description": "The inbox id.",
+        "required": true
+      },
+      {
+        "name": "labels",
+        "type": "array",
+        "items": "string",
+        "description": "Replace all the thread's labels."
+      },
+      {
+        "name": "read",
+        "type": "boolean",
+        "description": "Mark the thread read (true) or unread (false)."
+      },
+      {
+        "name": "read_up_to",
+        "type": "string",
+        "description": "With read: true, mark read only up to this received message id."
+      },
+      {
+        "name": "remove_labels",
+        "type": "array",
+        "items": "string",
+        "description": "Labels to remove."
+      },
+      {
+        "name": "thread",
         "type": "string",
         "description": "The thread id.",
         "required": true
       },
       {
-        "name": "read",
-        "type": "boolean"
-      },
-      {
-        "name": "remove_labels",
-        "type": "array",
-        "items": "string"
+        "name": "trashed",
+        "type": "boolean",
+        "description": "Move the thread to the trash (true) or out of it (false)."
       }
     ],
     "input_schema": {
       "additionalProperties": false,
       "properties": {
         "add_labels": {
+          "description": "Labels to add.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "archived": {
+          "description": "Archive (true) or unarchive (false) the thread.",
           "type": "boolean"
         },
         "id": {
-          "description": "The thread id.",
+          "description": "The inbox id.",
           "type": "string"
         },
-        "read": {
-          "type": "boolean"
-        },
-        "remove_labels": {
+        "labels": {
+          "description": "Replace all the thread's labels.",
           "items": {
             "type": "string"
           },
           "type": "array"
+        },
+        "read": {
+          "description": "Mark the thread read (true) or unread (false).",
+          "type": "boolean"
+        },
+        "read_up_to": {
+          "description": "With read: true, mark read only up to this received message id.",
+          "type": "string"
+        },
+        "remove_labels": {
+          "description": "Labels to remove.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "thread": {
+          "description": "The thread id.",
+          "type": "string"
+        },
+        "trashed": {
+          "description": "Move the thread to the trash (true) or out of it (false).",
+          "type": "boolean"
         }
       },
       "required": [
-        "id"
+        "id",
+        "thread"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Update thread"
     }
   },
   {
     "name": "create-draft",
-    "description": "Create a draft in an inbox.",
+    "title": "Create draft",
+    "description": "Create a draft in an agent inbox for a person to review: a new message (to required) or a reply in a thread (thread_id).",
     "method": "POST",
     "path": "/inboxes/{id}/drafts",
     "family": "Agent inboxes",
     "params": [
       {
+        "name": "bcc",
+        "type": "array",
+        "items": "string",
+        "description": "Bcc addresses."
+      },
+      {
         "name": "cc",
         "type": "array",
-        "items": "string"
+        "items": "string",
+        "description": "Cc addresses."
       },
       {
         "name": "html",
-        "type": "string"
+        "type": "string",
+        "description": "HTML body (optional, with or instead of text)."
       },
       {
         "name": "id",
@@ -7522,36 +9642,50 @@
       },
       {
         "name": "send_at",
-        "type": "string"
+        "type": "string",
+        "description": "When to send it by itself: an RFC 3339 time. Leave out to keep it until someone sends it with send-draft."
       },
       {
         "name": "subject",
-        "type": "string"
+        "type": "string",
+        "description": "Subject line (default for a reply: Re: and the thread's subject)."
       },
       {
         "name": "text",
-        "type": "string"
+        "type": "string",
+        "description": "Plain-text body."
       },
       {
         "name": "thread_id",
-        "type": "string"
+        "type": "string",
+        "description": "Reply in this thread of the inbox (default: a new message)."
       },
       {
         "name": "to",
         "type": "array",
-        "items": "string"
+        "items": "string",
+        "description": "Recipient addresses (required for a new message)."
       }
     ],
     "input_schema": {
       "additionalProperties": false,
       "properties": {
+        "bcc": {
+          "description": "Bcc addresses.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "cc": {
+          "description": "Cc addresses.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "html": {
+          "description": "HTML body (optional, with or instead of text).",
           "type": "string"
         },
         "id": {
@@ -7559,18 +9693,23 @@
           "type": "string"
         },
         "send_at": {
+          "description": "When to send it by itself: an RFC 3339 time. Leave out to keep it until someone sends it with send-draft.",
           "type": "string"
         },
         "subject": {
+          "description": "Subject line (default for a reply: Re: and the thread's subject).",
           "type": "string"
         },
         "text": {
+          "description": "Plain-text body.",
           "type": "string"
         },
         "thread_id": {
+          "description": "Reply in this thread of the inbox (default: a new message).",
           "type": "string"
         },
         "to": {
+          "description": "Recipient addresses (required for a new message).",
           "items": {
             "type": "string"
           },
@@ -7581,11 +9720,19 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Create draft"
     }
   },
   {
     "name": "list-drafts",
-    "description": "List an inbox's drafts.",
+    "title": "List drafts",
+    "description": "List an inbox's drafts, newest first.",
     "method": "GET",
     "path": "/inboxes/{id}/drafts",
     "family": "Agent inboxes",
@@ -7598,7 +9745,8 @@
       },
       {
         "name": "status",
-        "type": "string"
+        "type": "string",
+        "description": "pending (default), open (pending, sending or failed), all, or a comma-separated list of pending, sending, sent, failed and discarded."
       }
     ],
     "input_schema": {
@@ -7609,6 +9757,7 @@
           "type": "string"
         },
         "status": {
+          "description": "pending (default), open (pending, sending or failed), all, or a comma-separated list of pending, sending, sent, failed and discarded.",
           "type": "string"
         }
       },
@@ -7616,11 +9765,235 @@
         "id"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List drafts"
+    }
+  },
+  {
+    "name": "get-draft",
+    "title": "Get draft",
+    "description": "Get a draft of an agent inbox with its recipients, content and state.",
+    "method": "GET",
+    "path": "/inboxes/{id}/drafts/{draft}",
+    "family": "Agent inboxes",
+    "params": [
+      {
+        "name": "draft",
+        "type": "string",
+        "description": "The draft id.",
+        "required": true
+      },
+      {
+        "name": "id",
+        "type": "string",
+        "description": "The inbox id.",
+        "required": true
+      }
+    ],
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "draft": {
+          "description": "The draft id.",
+          "type": "string"
+        },
+        "id": {
+          "description": "The inbox id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "draft"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get draft"
+    }
+  },
+  {
+    "name": "update-draft",
+    "title": "Update draft",
+    "description": "Change a pending or failed draft: only the fields given change (html: empty removes the HTML part).",
+    "method": "PATCH",
+    "path": "/inboxes/{id}/drafts/{draft}",
+    "family": "Agent inboxes",
+    "params": [
+      {
+        "name": "bcc",
+        "type": "array",
+        "items": "string",
+        "description": "Bcc addresses."
+      },
+      {
+        "name": "cc",
+        "type": "array",
+        "items": "string",
+        "description": "Cc addresses."
+      },
+      {
+        "name": "draft",
+        "type": "string",
+        "description": "The draft id.",
+        "required": true
+      },
+      {
+        "name": "html",
+        "type": "string",
+        "description": "HTML body (optional, with or instead of text)."
+      },
+      {
+        "name": "id",
+        "type": "string",
+        "description": "The inbox id.",
+        "required": true
+      },
+      {
+        "name": "send_at",
+        "type": "string",
+        "description": "When to send it by itself: an RFC 3339 time. Leave out to keep it until someone sends it with send-draft."
+      },
+      {
+        "name": "subject",
+        "type": "string",
+        "description": "Subject line."
+      },
+      {
+        "name": "text",
+        "type": "string",
+        "description": "Plain-text body."
+      },
+      {
+        "name": "to",
+        "type": "array",
+        "items": "string",
+        "description": "Recipient addresses."
+      }
+    ],
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "bcc": {
+          "description": "Bcc addresses.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "cc": {
+          "description": "Cc addresses.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "draft": {
+          "description": "The draft id.",
+          "type": "string"
+        },
+        "html": {
+          "description": "HTML body (optional, with or instead of text).",
+          "type": "string"
+        },
+        "id": {
+          "description": "The inbox id.",
+          "type": "string"
+        },
+        "send_at": {
+          "description": "When to send it by itself: an RFC 3339 time. Leave out to keep it until someone sends it with send-draft.",
+          "type": "string"
+        },
+        "subject": {
+          "description": "Subject line.",
+          "type": "string"
+        },
+        "text": {
+          "description": "Plain-text body.",
+          "type": "string"
+        },
+        "to": {
+          "description": "Recipient addresses.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "draft"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Update draft"
+    }
+  },
+  {
+    "name": "delete-draft",
+    "title": "Delete draft",
+    "description": "Discard a pending or failed draft so it is never sent.",
+    "method": "DELETE",
+    "path": "/inboxes/{id}/drafts/{draft}",
+    "family": "Agent inboxes",
+    "params": [
+      {
+        "name": "draft",
+        "type": "string",
+        "description": "The draft id.",
+        "required": true
+      },
+      {
+        "name": "id",
+        "type": "string",
+        "description": "The inbox id.",
+        "required": true
+      }
+    ],
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "draft": {
+          "description": "The draft id.",
+          "type": "string"
+        },
+        "id": {
+          "description": "The inbox id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "draft"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Delete draft"
     }
   },
   {
     "name": "send-draft",
-    "description": "Send a draft.",
+    "title": "Send draft",
+    "description": "Send a pending or failed draft now, as it is (change it first with update-draft).",
     "method": "POST",
     "path": "/inboxes/{id}/drafts/{draft}/send",
     "family": "Agent inboxes",
@@ -7655,10 +10028,18 @@
         "draft"
       ],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Send draft"
     }
   },
   {
     "name": "get-credit-balance",
+    "title": "Get credit balance",
     "description": "Get the team's credit balance (a subaccount sees its parent's).",
     "method": "GET",
     "path": "/billing/balance",
@@ -7669,10 +10050,18 @@
       "properties": {},
       "required": [],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get credit balance"
     }
   },
   {
     "name": "list-credit-transactions",
+    "title": "List credit transactions",
     "description": "List credit transactions (purchases, usage, grants, refunds), newest first.",
     "method": "GET",
     "path": "/billing/transactions",
@@ -7692,16 +10081,18 @@
         "name": "kind",
         "type": "string",
         "enum": [
-          "welcome",
+          "subscription",
           "purchase",
           "grant",
           "adjustment",
           "usage",
           "refund",
           "migration",
-          "reversal"
+          "reversal",
+          "expiry",
+          "welcome"
         ],
-        "description": "Only transactions of this kind."
+        "description": "Only transactions of this kind. subscription is a monthly allowance (the Free plan's, given at sign-up and at each renewal, or a paid plan's); welcome is the first free credits of an account made before December 2026, when the Free allowance replaced it."
       },
       {
         "name": "limit",
@@ -7721,16 +10112,18 @@
           "type": "string"
         },
         "kind": {
-          "description": "Only transactions of this kind.",
+          "description": "Only transactions of this kind. subscription is a monthly allowance (the Free plan's, given at sign-up and at each renewal, or a paid plan's); welcome is the first free credits of an account made before December 2026, when the Free allowance replaced it.",
           "enum": [
-            "welcome",
+            "subscription",
             "purchase",
             "grant",
             "adjustment",
             "usage",
             "refund",
             "migration",
-            "reversal"
+            "reversal",
+            "expiry",
+            "welcome"
           ],
           "type": "string"
         },
@@ -7743,11 +10136,19 @@
       },
       "required": [],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List credit transactions"
     }
   },
   {
     "name": "get-pricing",
-    "description": "Get what each service costs in credits, the credit packs and custom amounts.",
+    "title": "Get pricing",
+    "description": "Get what each service costs in credits, the monthly plans, and the credit packs and custom amount when they are on sale.",
     "method": "GET",
     "path": "/billing/pricing",
     "family": "Billing",
@@ -7757,6 +10158,13 @@
       "properties": {},
       "required": [],
       "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get pricing"
     }
   }
 ]

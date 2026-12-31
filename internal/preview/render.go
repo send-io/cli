@@ -2,7 +2,7 @@
 // writes it) the way a send renders the template, and lints the result.
 //
 // The engine is the shared send.io/email-renderer module. The glue
-// here mirrors the backend's foundation/templaterender: Render/RenderHandlebars for
+// here mirrors the backend's foundation/email: Render/RenderHandlebars for
 // variables, fallbacks and type checks, SimpleFill for the "simple" engine
 // and ApplyVersion for the parts and the hidden preview-text block. Where
 // a send would fail (a missing variable, a value of the wrong type, a syntax

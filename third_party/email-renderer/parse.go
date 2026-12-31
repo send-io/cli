@@ -429,11 +429,14 @@ func (c *call) simpleName() string {
 	return c.head.path.parts[0]
 }
 
+const maxNesting = 64
+
 type exprLexer struct {
-	src string // the whole template (for error positions)
-	s   string
-	i   int
-	tag int // offset of the tag
+	nesting int
+	src     string // the whole template (for error positions)
+	s       string
+	i       int
+	tag     int // offset of the tag
 }
 
 func (l *exprLexer) fail(format string, args ...any) {
@@ -478,7 +481,12 @@ func (l *exprLexer) operand() expr {
 	switch {
 	case c == '(':
 		l.i++
+		if l.nesting >= maxNesting {
+			l.fail("subexpression nesting exceeds %d levels", maxNesting)
+		}
+		l.nesting++
 		sub := l.call(true)
+		l.nesting--
 		l.skipSpace()
 		if l.i >= len(l.s) || l.s[l.i] != ')' {
 			l.fail("unclosed ( in subexpression")
@@ -780,6 +788,10 @@ func Parse(src string) (*Template, error) {
 				return nil, perr(src, t.pos, "{{/%s}} does not match {{#%s}} opened at line %d, column %d", t.text, f.name, f.line, f.col)
 			}
 			stack = stack[:len(stack)-1]
+		}
+		// The root is synthetic. Chained else helpers also recurse at render time.
+		if len(stack)-1 > maxNesting {
+			return nil, perr(src, t.pos, "block nesting exceeds %d levels", maxNesting)
 		}
 	}
 	for len(stack) > 1 && stack[len(stack)-1].chained {

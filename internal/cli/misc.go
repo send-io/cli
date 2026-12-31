@@ -15,6 +15,7 @@ import (
 
 	"send.io/cli/internal/api"
 	"send.io/cli/internal/build"
+	"send.io/cli/internal/freeinbox"
 	"send.io/cli/internal/out"
 )
 
@@ -24,10 +25,13 @@ func jsonLine(v any) (string, error) {
 }
 
 // openTargets are the pages `sendio open` knows (paths on the web app).
+// They are the console's own paths (frontend/console app/config/routes.tsx),
+// not the old ones it redirects from.
 var openTargets = map[string]string{
-	"dashboard": "/", "logs": "/logs", "domains": "/domains", "api-keys": "/api-keys", "docs": "/docs",
-	"emails": "/emails", "templates": "/templates", "transactional": "/transactional", "contacts": "/contacts", "broadcasts": "/broadcasts",
-	"webhooks": "/webhooks", "automations": "/automations", "settings": "/settings", "mcp": "/docs/mcp",
+	"dashboard": "/dashboard", "logs": "/logs", "domains": "/domains", "api-keys": "/integrations/api-keys", "docs": "/docs",
+	"emails": "/logs?view=emails", "templates": "/templates", "transactional": "/transactional", "contacts": "/contacts", "broadcasts": "/broadcasts",
+	"webhooks": "/integrations/webhooks", "automations": "/automations", "settings": "/settings/account", "mcp": "/docs/mcp", "cli": "/docs/cli",
+	"mailboxes": "/mailboxes", "unibox": "/unibox", "billing": "/settings/billing", "integrations": "/integrations",
 }
 
 func (a *App) addMiscCommands(root *cobra.Command) {
@@ -56,7 +60,7 @@ func (a *App) addMiscCommands(root *cobra.Command) {
 			if !ok {
 				return api.UsageError("unknown page %q (one of %s)", t, strings.Join(targets, ", "))
 			}
-			u := AppURL(a.BaseURL()) + path
+			u := a.appURL() + path
 			opened := false
 			if !a.P().Machine && a.OpenURL != nil {
 				opened = a.OpenURL(u) == nil
@@ -152,6 +156,38 @@ type flagInfo struct {
 	Type      string `json:"type"`
 	Default   string `json:"default,omitempty"`
 	Usage     string `json:"usage"`
+	// Required: the command refuses to run without it (the help shows
+	// [required]). SENDIO-1271.
+	Required bool `json:"required,omitempty"`
+	// Values: the only values the flag accepts.
+	Values []string `json:"values,omitempty"`
+}
+
+// flagRequired and flagValues are pflag annotations: a required flag
+// (checked by the command itself, so --data can still supply the value)
+// and the fixed values a flag accepts (shell completion offers them).
+const (
+	flagRequired = "sendio/required"
+	flagValues   = "sendio/values"
+)
+
+// markFlag records a flag's required mark and fixed values, and registers
+// shell completion for the values.
+func markFlag(cmd *cobra.Command, name string, required bool, values []string) {
+	f := cmd.Flags().Lookup(name)
+	if f == nil {
+		return
+	}
+	if f.Annotations == nil {
+		f.Annotations = map[string][]string{}
+	}
+	if required {
+		f.Annotations[flagRequired] = []string{"true"}
+	}
+	if len(values) > 0 {
+		f.Annotations[flagValues] = values
+		_ = cmd.RegisterFlagCompletionFunc(name, cobra.FixedCompletions(values, cobra.ShellCompDirectiveNoFileComp))
+	}
 }
 
 type cmdInfo struct {
@@ -167,7 +203,10 @@ type cmdInfo struct {
 	Writes      bool       `json:"writes,omitempty"`
 	Destructive bool       `json:"destructive,omitempty"`
 	Paginated   bool       `json:"paginated,omitempty"`
-	Commands    []cmdInfo  `json:"commands,omitempty"`
+	// PersistentFlags are flags a group defines for itself and every
+	// command under it (inbox --relay). SENDIO-1265.
+	PersistentFlags []flagInfo `json:"persistent_flags,omitempty"`
+	Commands        []cmdInfo  `json:"commands,omitempty"`
 }
 
 func flagsOf(fs *pflag.FlagSet) []flagInfo {
@@ -180,7 +219,8 @@ func flagsOf(fs *pflag.FlagSet) []flagInfo {
 		if d == "[]" || d == "false" || d == "0" || d == "0s" {
 			d = ""
 		}
-		outf = append(outf, flagInfo{Name: f.Name, Shorthand: f.Shorthand, Type: f.Value.Type(), Default: d, Usage: f.Usage})
+		outf = append(outf, flagInfo{Name: f.Name, Shorthand: f.Shorthand, Type: f.Value.Type(), Default: d, Usage: f.Usage,
+			Required: len(f.Annotations[flagRequired]) > 0, Values: f.Annotations[flagValues]})
 	})
 	return outf
 }
@@ -190,6 +230,9 @@ func describe(c *cobra.Command) cmdInfo {
 		Flags: flagsOf(c.LocalNonPersistentFlags()), Method: c.Annotations[annMethod], APIPath: c.Annotations[annPath],
 		MCPTool: c.Annotations[annTool], Writes: c.Annotations[annWrite] == "true", Destructive: c.Annotations[annDestructive] == "true",
 		Paginated: c.Annotations[annPaginated] == "true"}
+	if c.HasParent() {
+		ci.PersistentFlags = flagsOf(c.PersistentFlags())
+	}
 	subs := c.Commands()
 	sort.Slice(subs, func(i, j int) bool { return subs[i].Name() < subs[j].Name() })
 	for _, s := range subs {
@@ -201,16 +244,49 @@ func describe(c *cobra.Command) cmdInfo {
 	return ci
 }
 
+// exitCodes is the exit code table (README "Exit codes").
+var exitCodes = map[string]string{
+	"0": "ok",
+	"1": "API error, including validation errors (HTTP 400, 409, 422: a malformed id, a missing or invalid field), a failed --wait, doctor finding a problem",
+	"2": "usage error (bad flags or arguments, missing --yes, a mistake the CLI catches before sending)",
+	"3": "auth or permission: the credential is the problem (HTTP 401 such as an invalid, revoked, expired or restricted key; a 403 for a key that lacks a permission; not signed in)",
+	"4": "network error or request timeout",
+	"5": "not found (HTTP 404)",
+	"6": "rate limited (HTTP 429)",
+	"7": "--wait/--watch/--timeout ran out",
+	"8": "the sender cannot send now: mailbox paused, free mailbox daily cap reached, workspace suspended",
+	"9": "refused (HTTP 403) for a reason other than the credential, e.g. sending from a domain that is not verified yet",
+}
+
+// envVars are the environment variables the CLI reads (SENDIO-1265).
+var envVars = []map[string]string{
+	{"name": "SENDIO_API_KEY", "description": "API key for this command (like --api-key)"},
+	{"name": "SENDIO_BASE_URL", "description": "API origin (like --base-url)"},
+	{"name": "SENDIO_APP_URL", "description": "web app origin used for links (default: derived from the API origin, api.X to app.X)"},
+	{"name": "SENDIO_PROFILE", "description": "profile to use (like -p)"},
+	{"name": "SENDIO_AGENT", "description": "agent mode: auto, yes or no (like --agent)"},
+	{"name": "SENDIO_REQUEST_TIMEOUT", "description": "API request timeout, e.g. 30s (like --request-timeout, default 60s)"},
+	{"name": "SENDIO_CONFIG_DIR", "description": "folder of config.json and credentials.json (default ~/.config/sendio)"},
+	{"name": "SENDIO_CREDENTIAL_STORE", "description": "file: store credentials in a 0600 file, not the OS keyring (like --insecure-storage)"},
+	{"name": "SENDIO_HOME", "description": "replaces ~/.sendio, where free inboxes keep their keys and mail (<SENDIO_HOME>/free)"},
+	{"name": "SENDIO_FREE_RELAY", "description": "free inbox relay URL (like inbox --relay, default " + freeinbox.DefaultRelay + ")"},
+	{"name": "SENDIO_NO_UPDATE_NOTIFIER", "description": "1: no update notice"},
+	{"name": "SENDIO_THEME", "description": "light or dark: terminal colours"},
+	{"name": "SENDIO_NO_MOTION", "description": "1: no animation"},
+	{"name": "SENDIO_LOGIN_LISTEN", "description": "address for the browser sign-in callback (default 127.0.0.1 on a random port)"},
+	{"name": "NO_COLOR", "description": "any value: no colours"},
+}
+
 // commandTree describes the whole CLI for agents.
 func commandTree(root *cobra.Command) map[string]any {
 	d := describe(root)
 	return map[string]any{
 		"name": "sendio", "version": build.Version,
 		"global_flags": flagsOf(root.PersistentFlags()),
-		"exit_codes": map[string]string{"0": "ok", "1": "API error", "2": "usage error", "3": "auth", "4": "network",
-			"5": "not found", "6": "rate limited", "7": "--wait/--watch timeout"},
-		"agent_mode": "JSON on stdout, errors as {\"error\":{code,message,status}} on stderr, no prompts, destructive commands need --yes",
-		"commands":   d.Commands,
+		"exit_codes":   exitCodes,
+		"environment":  envVars,
+		"agent_mode":   "JSON on stdout, errors as {\"error\":{code,message,status}} on stderr, no prompts, destructive commands need --yes",
+		"commands":     d.Commands,
 	}
 }
 

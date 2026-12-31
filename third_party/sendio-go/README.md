@@ -41,7 +41,7 @@ func main() {
 	client := sendio.NewClient(os.Getenv("SENDIO_API_KEY"))
 
 	sent, err := client.Emails.Send(&sendio.SendEmailRequest{
-		From:    "Acme <onboarding@yourdomain.com>",
+		From:    "Acme <onboarding@send.io>",
 		To:      []string{"delivered@send.io"},
 		Subject: "Hello from send.io",
 		Html:    "<p>It works!</p>",
@@ -52,6 +52,8 @@ func main() {
 	fmt.Println(sent.Id)
 }
 ```
+
+This example sends from `onboarding@send.io` to the test address `delivered@send.io`, so it works on a new account before you add a domain. `onboarding@send.io` can only send to test addresses. To email real people, send from an address on a domain you verified. A free mailbox works too once Mailboxes shows it can send.
 
 `sendio.NewClient("")` falls back to the `SENDIO_API_KEY` environment variable.
 
@@ -249,6 +251,28 @@ if err != nil {
 
 `err.Error()` reads `[ERROR]: <message>`, as in earlier versions.
 
+## Rate limits
+
+send.io allows 10 requests per second per team by default; the `ratelimit-limit` response header shows your limit. A batch send counts as one request for up to 100 emails, so use it instead of a loop of single sends. Over the limit the API answers 429 `rate_limit_exceeded` with `retry-after: 1`. Wait that long, doubling the wait on each retry, and send the same request with the same idempotency key so a retry never sends twice. Do not retry the other 429 errors (`daily_quota_exceeded`, `monthly_quota_exceeded`, `subaccount_daily_quota_exceeded`, `subaccount_monthly_quota_exceeded`): waiting a few seconds does not clear a quota.
+
+```go
+func sendWithRetry(ctx context.Context, client *sendio.Client, params *sendio.SendEmailRequest, key string) (*sendio.SendEmailResponse, error) {
+	for attempt := 0; ; attempt++ {
+		// The same key on every try, so a retry never sends twice.
+		sent, err := client.Emails.SendWithOptions(ctx, params, &sendio.SendEmailOptions{IdempotencyKey: key})
+		var rl *sendio.RateLimitError
+		if !errors.As(err, &rl) || rl.Name != sendio.ErrorNameRateLimitExceeded || attempt == 3 {
+			return sent, err // done, another error, a quota error, or out of tries
+		}
+		select {
+		case <-time.After(time.Second << attempt): // 1, 2, 4 seconds
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+```
+
 ## Testing
 
 ```sh
@@ -264,6 +288,16 @@ SENDIO_API_KEY=mx_... SENDIO_BASE_URL=https://api.send.io go run ./examples/smok
 ## Documentation
 
 Full API reference: https://developer.send.io/docs/api
+
+## Releasing
+
+For maintainers. Releases go out from GitHub Actions on the public copy of this SDK, [send-io/sendio-go](https://github.com/send-io/sendio-go), not from a laptop:
+
+1. In send-io-core, bump the version in `sendio.go`, add the `CHANGELOG.md` entry and update the version shown in the console docs (a console test compares them), then merge into `develop`.
+2. Sync the public copy: replace its files with this folder at the merged commit (`git archive <sha>:integrations/sdks/go`), commit it as `sync with send-io-core <short sha>` and push `main`.
+3. Run the Tag release workflow (`.github/workflows/tag.yml`) by hand on the public repository. It reads the version from `sendio.go`, runs the tests and pushes the matching `vX.Y.Z` tag, or does nothing if the tag exists.
+
+The Go module proxy picks the tag up on the first download.
 
 ## License
 

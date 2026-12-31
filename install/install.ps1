@@ -1,7 +1,7 @@
 # send.io CLI installer for Windows (PowerShell 5.1+ or PowerShell 7+).
 #
-#   irm https://send.io/install.ps1 | iex
-#   $env:SENDIO_VERSION = '1.2.3'; irm https://send.io/install.ps1 | iex
+#   irm https://app.send.io/install.ps1 | iex
+#   $env:SENDIO_VERSION = '1.2.3'; irm https://app.send.io/install.ps1 | iex
 #   .\install.ps1 -Version 1.2.3
 #
 # Environment (same names as install.sh):

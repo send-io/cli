@@ -51,6 +51,11 @@ printed. Ctrl-C stops (exit 0).`,
 				q.Set("status", strings.ToLower(status))
 			}
 			if method != "" {
+				// Checked here too, so an old API cannot turn a typo into a
+				// stream that silently shows nothing (SENDIO-1252).
+				if !contains(httpMethods, strings.ToUpper(method)) {
+					return api.UsageError("--method must be one of %s, not %q", strings.Join(httpMethods, ", "), method)
+				}
 				q.Set("method", strings.ToUpper(method))
 			}
 			if path != "" {
@@ -60,7 +65,8 @@ printed. Ctrl-C stops (exit 0).`,
 		},
 	}
 	logs.Flags().StringVar(&status, "status", "", "status filter: 2xx, 4xx, 5xx or a code like 404")
-	logs.Flags().StringVar(&method, "method", "", "HTTP method filter (POST, GET, …)")
+	logs.Flags().StringVar(&method, "method", "", "HTTP method filter: GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS")
+	markFlag(logs, "method", false, httpMethods)
 	logs.Flags().StringVar(&path, "path", "", "path prefix filter (/emails)")
 	a.group(root, []string{"logs"}).AddCommand(logs)
 

@@ -42,7 +42,7 @@ var parityCases = []parityCase{
 		Defs: []any{map[string]any{"key": "n", "type": "number"}}, Provided: map[string]any{"n": "seven"}},
 }
 
-const parityLib = `package templates
+const parityLib = `package email
 
 import (
 	"fmt"
@@ -70,7 +70,7 @@ import (
 	"encoding/json"
 	"os"
 
-	"sendio/internal/foundation/templaterender"
+	"sendio/internal/foundation/email"
 )
 
 func main() {
@@ -84,7 +84,7 @@ func main() {
 	}
 	out := []any{}
 	for _, c := range cases {
-		b, e := templates.CLIParityRender(c.V, c.Defs, c.Provided)
+		b, e := email.CLIParityRender(c.V, c.Defs, c.Provided)
 		out = append(out, map[string]any{"b": b, "error": e})
 	}
 	_ = json.NewEncoder(os.Stdout).Encode(out)
@@ -98,7 +98,7 @@ func TestParityWithBackend(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode")
 	}
-	backend, err := filepath.Abs("../../../backend/core")
+	backend, err := filepath.Abs("../../../../backend/core")
 	if err != nil || !fileExists(filepath.Join(backend, "go.mod")) {
 		t.Skip("backend not checked out next to the CLI")
 	}
@@ -110,8 +110,8 @@ func TestParityWithBackend(t *testing.T) {
 	_ = os.WriteFile(lib, []byte(parityLib), 0o644)
 	_ = os.WriteFile(mainF, []byte(parityMain), 0o644)
 	ov, _ := json.Marshal(map[string]any{"Replace": map[string]string{
-		filepath.Join(backend, "internal", "foundation", "templaterender", "zz_cli_parity.go"): lib,
-		filepath.Join(backend, "cmd", "zz-cli-parity", "main.go"):                              mainF,
+		filepath.Join(backend, "internal", "foundation", "email", "zz_cli_parity.go"): lib,
+		filepath.Join(backend, "cmd", "zz-cli-parity", "main.go"):                     mainF,
 	}})
 	ovPath := filepath.Join(tmp, "overlay.json")
 	_ = os.WriteFile(ovPath, ov, 0o644)

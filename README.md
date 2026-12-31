@@ -23,7 +23,7 @@ installing. From source (Go 1.23+):
 ```sh
 git clone <this repo> && cd <repo>/cli
 CGO_ENABLED=0 go build -ldflags "-s -w \
-  -X send.io/cli/internal/build.Version=0.2.0 \
+  -X send.io/cli/internal/build.Version=0.3.0 \
   -X send.io/cli/internal/build.Commit=$(git rev-parse --short HEAD) \
   -X send.io/cli/internal/build.Date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   -o sendio ./cmd/sendio
@@ -53,12 +53,14 @@ sendio emails batch --file emails.ndjson
 sendio emails get <id>        sendio emails events <id>       sendio emails list --all
 sendio templates pull ./emails && sendio templates push ./emails --dry-run
 sendio contacts import ./contacts.csv --segment <id> --wait
+sendio contacts create --email ada@example.com --segments '{"id":"<segment-id>"}' --topics '[{"id":"<topic-id>","subscription":"opt_in"}]'
 sendio broadcasts send <id> --test-to me@example.com
 sendio logs list --limit 20
 sendio api GET /domains --jq '.data[].name'
 sendio mcp install --client claude-code      # or cursor, vscode, codex, gemini, windsurf, zed, claude-desktop, claude-ai
 sendio mcp install --client cursor --local   # the local stdio server (sendio mcp serve) instead of the hosted one
-sendio agent setup                           # installs a SKILL.md for Claude Code / Codex / Cursor
+sendio agent setup                           # installs a SKILL.md for Claude Code / Codex (for you, every project)
+sendio agent setup --target cursor           # Cursor rule for this project (.cursor/rules/sendio-cli.mdc)
 sendio open logs
 ```
 
@@ -70,7 +72,9 @@ server and the API cannot drift apart. Resources: `emails` (+`received`),
 (+`runs`, `templates`), `events`, `domains`, `api-keys`, `webhooks`, `suppressions`,
 `logs`, `inboxes` (+`threads`, `messages`, `drafts`). Flags map to API fields
 (`--first-name` sends `first_name`); object flags take `key=value`,
-`key:=<json>` or a JSON object; list flags take repeats or commas; `--data
+`key:=<json>` or a JSON object; list flags take repeats or commas, except lists
+of objects (`--segments`, `--topics`, `--variables`, `--steps`), which take one
+JSON object per repeat, a JSON array or `@file.json`; `--data
 @body.json` (or `-` for stdin) sends a raw body that flags override. Run
 `sendio commands` for the whole tree.
 
@@ -91,8 +95,8 @@ sendio mcp serve --read-only --tools emails,domains  # stdio MCP server, same to
 - `listen` opens a WebSocket (`/v0/cli/listen`) and replays every webhook
   event against `--forward-to` with the exact method, headers, body and
   signature a real endpoint in that `--format` would get (sendio/resend =
-  Svix headers; mailgun, mailchimp/Mandrill and sendgrid sign with their own
-  schemes; postmark, mailjet, brevo do not sign). The secret is made per
+  Svix headers; mailgun, mailchimp/Mandrill, sendgrid and mailersend sign
+  with their own schemes; postmark, mailjet, brevo do not sign). The secret is made per
   session, so a reconnect prints a new one. `--print-secret` prints it and
   exits; `--skip-verify` accepts a self-signed https target; `--header`
   adds headers; `--print-json` prints bodies. Each forward is acked.
@@ -114,11 +118,11 @@ sendio mcp serve --read-only --tools emails,domains  # stdio MCP server, same to
 ## Free agent inbox
 
 A free, anonymous, receive-only inbox for agents and scripts at
-`name@org.sendioinbox.com`, with no account and no sign-in (the commands work
+`name@org.sendiomail.com`, with no account and no sign-in (the commands work
 signed out). The inbox key is generated on this machine and never leaves it;
 mail is sealed to that key on arrival, held up to 72 hours (100 messages a
 day, 10 MB each), and fetched over a connection the CLI opens. Protocol:
-`contracts/free-inbox/PROTOCOL.md`.
+`packages/contracts/free-inbox/PROTOCOL.md`.
 
 ```sh
 sendio inbox create                                # prompts for name and org, offers suggestions when taken
@@ -140,7 +144,7 @@ sendio inbox connect [address] [--open]            # one-time link: move the inb
   `mail/<seq>.eml` and `.json`, all 0600), shared with the Node SDK and the
   MCP tools. `SENDIO_HOME` moves `~/.sendio`. A message is written to disk
   before it is acknowledged; the relay then deletes it.
-- The relay is `https://relay.sendioinbox.com`; override with `--relay` or
+- The relay is `https://relay.sendiomail.com`; override with `--relay` or
   `SENDIO_FREE_RELAY` (an inbox remembers the relay it was created on).
 - `watch` keeps one WebSocket per relay, reconnects with backoff (1 s to 60 s,
   jittered) and resumes from the last acknowledged message. One live
@@ -224,7 +228,8 @@ Agent mode is on when stdout is not a terminal or a coding agent is detected
 (`CLAUDECODE`, `CODEX_*`, `CURSOR_AGENT`, `GEMINI_CLI`, `OPENCODE`,
 `AI_AGENT`). Force it with `--agent yes|no` (default `auto`).
 
-- Results are JSON on stdout. `--all` on list commands streams NDJSON, one item per line.
+- Results are JSON on stdout. `--all` on list commands streams NDJSON, one item per line,
+  instead of the `{data, has_more}` object, and `--limit` is then the page size, not a total.
 - Errors are one line on stderr: `{"error":{"code":"not_found","message":"…","status":404}}`
   (`status` is `null` for errors that are not HTTP responses).
 - Never prompts. Destructive commands (delete, cancel, stop, rotate-secret,
@@ -242,20 +247,44 @@ Agent mode is on when stdout is not a terminal or a coding agent is detected
 | code | meaning |
 |-----:|---------|
 | 0 | success |
-| 1 | API error (4xx/5xx other than below), or a `--wait` that ended in failure (bounce) |
-| 2 | usage error (bad flags or arguments, missing `--yes`) |
-| 3 | authentication or permission (401/403, not signed in, expired sign-in) |
-| 4 | network error |
+| 1 | API error (4xx/5xx other than below), including validation errors (400, 409, 422: a malformed id, a missing or invalid field; the error's `code` names it); a `--wait` that ended in failure (bounce); `sendio doctor` found a problem; `contacts import --wait --strict` with failed rows |
+| 2 | usage error (bad flags or arguments, missing `--yes`, a mistake the CLI catches before sending) |
+| 3 | authentication or permission: the credential is the problem (401: invalid, revoked, expired or restricted key such as `restricted_api_key`; 403 `missing_permission` / `invalid_permission`: the key lacks a permission; not signed in, expired sign-in). Sign in again or use another key |
+| 4 | network error, or no answer within `--request-timeout` (code `request_timeout`) |
 | 5 | not found (404) |
-| 6 | rate limited (429) |
-| 7 | `--wait` / `--watch` timeout |
+| 6 | rate limited (429): retry after a few seconds |
+| 7 | `--wait` / `--watch` / `login --timeout` ran out |
+| 8 | the sender cannot send now: mailbox paused (`sending_paused`), free mailbox daily cap used (`daily_limit`), workspace suspended |
+| 9 | refused (403) for a reason other than the credential, e.g. `validation_error` when sending from a domain that is not verified yet: signing in again does not help |
+
+`sendio commands --json` carries the same table (`exit_codes`) and the
+environment variables the CLI reads (`environment`).
+
+### Timeouts
+
+Every API request gives up after 60 seconds (exit 4, code
+`request_timeout`); change it with `--request-timeout 2m` or
+`SENDIO_REQUEST_TIMEOUT`. Streams (`listen`, `logs tail`, `events tail`)
+are bounded only while they connect.
+
+### doctor
+
+`sendio doctor` checks the credential, the API, domains, whether each
+mailbox can send now (a paused mailbox fails the check; a free mailbox
+shows what is left of its daily cap), webhooks, agents and updates. It
+exits 1 when a check fails; with `--strict` also on a warning (an
+unverified domain, a free mailbox with nothing left today).
 
 ## Authentication
 
 - `sendio login` signs in with OAuth (PKCE) through a browser and a loopback
   callback on `127.0.0.1` with a random port. Over SSH (`SSH_CONNECTION` /
   `SSH_TTY`), without a display, or with `--device` it uses the device flow:
-  open the printed URL anywhere and enter the code. The device shows up under
+  open the printed URL anywhere and enter the code. `--no-browser` prints
+  the sign-in URL instead of opening it; over SSH or without a display it
+  gives the device URL and code. A `--timeout` shorter than the code's life
+  ends with exit 7 (`login_timeout`); the code can still be approved until
+  it expires. The device shows up under
   *Connected AI apps* as "send.io CLI" with your host name.
 - `sendio login --api-key mx_…` stores an API key instead.
 - Access tokens are refreshed automatically (refresh tokens rotate) and a
@@ -263,7 +292,10 @@ Agent mode is on when stdout is not a terminal or a coding agent is detected
 - `sendio logout` revokes the OAuth tokens and deletes the stored credentials.
 - Per command: `--api-key mx_…` or `SENDIO_API_KEY` (no saved login needed).
   `--base-url` / `SENDIO_BASE_URL` points at another API origin (default
-  `https://api.send.io`).
+  `https://api.send.io`). The key is only sent to that host: `sendio api
+  <full URL>` refuses any other host (use `--base-url` to target it on
+  purpose), and plain `http://` is refused except for localhost, 127.0.0.1
+  and ::1.
 - `sendio whoami` shows the team, permission and credential in use.
 
 Credentials are stored in the OS keyring (macOS Keychain, Windows Credential
@@ -317,7 +349,7 @@ next to it in `internal/cli`. New top-level commands (streaming ones such as
 ## Packaging
 
 Releases are on GitHub (`send-io/cli`) and npm (`@sendio/cli`, since 0.1.0); Homebrew, Scoop and ghcr are not
-published yet. `cli/.goreleaser.yaml` builds darwin/linux/windows
+published yet. `integrations/cli/.goreleaser.yaml` builds darwin/linux/windows
 × amd64/arm64 (CGO off, version/commit/date ldflags), archives, checksums,
 deb/rpm, a Homebrew cask (`send-io/homebrew-tap`), a Scoop manifest and a
 `ghcr.io/send-io/cli` image (owners are placeholders; signing and
@@ -333,3 +365,7 @@ node scripts/npm-packages.mjs   # dist/ → dist/npm: @sendio/cli + @sendio/cli-
 - `npm/`: the `@sendio/cli` wrapper (the Node SDK is `@sendio/node`)
   with esbuild-style per-platform optional dependencies and a bin shim.
 - `action/`: the `setup-sendio` GitHub Action skeleton.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
